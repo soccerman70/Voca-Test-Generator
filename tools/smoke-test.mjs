@@ -1759,5 +1759,34 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (4) 자리 말 표제어가 없으면 채점 참고도 없다`, !none4.includes('채점 참고') && !none4.includes('지문 원문'))
 }
 
+// (5) PART III — 단어장 파생어가 -ly 부사뿐인 표제어는 파생어 문항에서 미룬다
+const { onlyLyAdverbs } = await import('../src/lib/quizRules.js')
+const lyRow = (...derivatives) => onlyLyAdverbs({ derivatives: derivatives.map(([word, pos]) => ({ word, pos })) })
+check('(5) -ly 부사뿐인 표제어를 알아본다', lyRow(['subsequently', '부']) && lyRow(['readily', '부'], ['steadily', '부']) && lyRow(['merely']))
+check('(5) 다른 어미가 하나라도 있거나, -ly 로 끝나도 부사가 아니거나, 파생어가 없으면 아니다',
+  !lyRow(['subsequently', '부'], ['subsequence', '명']) && !lyRow(['friendly', '형']) && !lyRow(['apply', '동']) && !lyRow() && !onlyLyAdverbs({}))
+check('(5) 프롬프트 — 형용사에 -ly 만 붙인 부사는 정답으로 고르지 말 것', buildPartIIIPrompt({ derivative: [], synonym: [], antonym: [] }).includes('파생어 문항의 정답으로 형용사에 -ly 만 붙인 부사는 고르지 마라'))
+const SEEDS = Array.from({ length: 200 }, (_, i) => i + 1)
+for (const { n, book } of BOOKS) {
+  const lyOnly = book.filter(onlyLyAdverbs).length
+  const withDeriv = book.filter((r) => r.derivatives.length).length
+  let lyPicked = 0
+  let short = 0
+  for (const seed of SEEDS) {
+    const d = allocate(book, { seed }).parts.III.derivative
+    if (d.length !== 2) short += 1
+    lyPicked += d.filter(onlyLyAdverbs).length
+  }
+  check(`${n}줄 (5) 파생어 달린 ${withDeriv}개 가운데 -ly 부사뿐인 ${lyOnly}개는 파생어 문항에 들지 않는다 (200번 배정 · 400문항)`, lyPicked === 0 && short === 0, `-ly 뿐 ${lyPicked}문항 · 못 채움 ${short}번`)
+  // 다른 어미의 파생어가 있는 표제어가 하나뿐 — 그 말이 먼저 들고, 남은 자리는 -ly 뿐인 말로 채운다 (문항 수가 먼저)
+  const keep = book.find((r) => r.derivatives.length && !onlyLyAdverbs(r)).id
+  const scarce = book.map((r) => (r.id === keep || !r.derivatives.length ? r : { ...r, derivatives: [{ word: `${r.headword}ly`, pos: '부' }] }))
+  const few = SEEDS.slice(0, 50).map((seed) => allocate(scarce, { seed }))
+  check(`${n}줄 (5) 다른 어미가 있는 말이 하나뿐이면 그 말 + -ly 뿐인 말로 두 문항을 채운다`,
+    few.every((a) => a.ok && a.parts.III.derivative.length === 2 && a.parts.III.derivative.filter(onlyLyAdverbs).length === 1 && a.parts.III.derivative[0].id === keep))
+  const allLy = book.map((r) => (r.derivatives.length ? { ...r, derivatives: [{ word: `${r.headword}ly`, pos: '부' }] } : r))
+  check(`${n}줄 (5) 모두 -ly 뿐이어도 시험지는 만들어진다`, SEEDS.slice(0, 50).every((seed) => allocate(allLy, { seed }).ok))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

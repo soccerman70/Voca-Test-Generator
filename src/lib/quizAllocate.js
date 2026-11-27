@@ -13,7 +13,7 @@
 import { inflectionKey, findInflected, findWholeWord } from './duplicates.js'
 import { isPhrase } from './tokenize.js'
 import { hasQuestionBlank } from './passages.js'
-import { answerKinds, forcedSameKind, isHyphenCompound, rivalSynonyms } from './quizRules.js'
+import { answerKinds, forcedSameKind, isHyphenCompound, onlyLyAdverbs, rivalSynonyms } from './quizRules.js'
 
 /**
  * 그 표제어가 문장에 나오는지 — 굴절형까지(niche · niches), 불규칙형은 지문 형태(surface)로.
@@ -186,13 +186,17 @@ export function allocate(rows, { seed } = {}) {
   // 파생어 두 문항은 같은 유형이 되지 않게 고른다 — 둘째는 첫째와 "어느 후보를 골라도 같은 방식" 인 말을 건너뛴다
   // (완성반 Week 02 검수 16 · 17번: archival → archive, rhetorical → rhetoric — 둘 다 -al 을 떼는 후보뿐이었다).
   // 그런 말밖에 없으면 그대로 채운다 — 문항 수가 먼저이고, 검사(derivativeGuard)가 짚는다
+  //
+  // 단어장 파생어가 -ly 부사뿐인 말은 두 문항 모두에서 뒤로 미룬다 — 정답이 형용사에 -ly 만 붙인 부사가 되어
+  // 관계를 몰라도 맞힌다. 다른 어미의 파생어가 있는 말이 모자랄 때만 쓴다 (검사의 "단순 -ly 파생" 이 짚는다)
   const hasDerivative = (r) => countOf(r.derivatives) >= 1
+  const beyondLy = (r) => !onlyLyAdverbs(r)
   const kindsOf = (r) => answerKinds(r.headword, (r.derivatives || []).map((d) => d.word))
-  const derivative = take(hasDerivative, 1)
+  const derivative = takeBy(hasDerivative, [beyondLy], 1)
   if (derivative.length) {
     const firstKinds = kindsOf(derivative[0])
-    derivative.push(...take((r) => hasDerivative(r) && !forcedSameKind(firstKinds, kindsOf(r)), 1))
-    if (derivative.length < 2) derivative.push(...take(hasDerivative, 1))
+    const differs = (r) => !forcedSameKind(firstKinds, kindsOf(r))
+    derivative.push(...takeBy(hasDerivative, [(r) => beyondLy(r) && differs(r), beyondLy, differs], 1))
   }
   const synonym = take((r) => countOf(r.synonyms) >= 1, 1)
   const antonym = take((r) => countOf(r.antonyms) >= 1, 2)

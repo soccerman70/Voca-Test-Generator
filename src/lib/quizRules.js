@@ -435,6 +435,16 @@ export function answerKinds(headword, words) {
   return new Set((usable.length ? usable : list).map((w) => derivationKind(headword, w)).filter(Boolean))
 }
 
+/**
+ * 단어장 파생어가 -ly 부사뿐인 표제어인지 — 파생어 문항으로 내면 정답이 형용사에 -ly 만 붙인 부사가 된다.
+ * 그런 정답은 관계를 몰라도 -ly 를 붙여 맞힌다. 배정에서 파생어 문항 후보를 고를 때 뒤로 미룬다 (quizAllocate).
+ * 품사가 적혀 있으면 부사일 때만 센다 (friendly 는 형용사다). 파생어가 없는 표제어는 해당 없다.
+ */
+export function onlyLyAdverbs(row) {
+  const list = (row?.derivatives || []).filter((d) => String(d?.word || '').trim())
+  return list.length > 0 && list.every((d) => /ly$/i.test(String(d.word).trim()) && (!d.pos || d.pos === '부'))
+}
+
 /** 두 표제어가 어느 후보를 골라도 같은 방식의 정답밖에 못 내는지 (둘 다 -al 을 떼는 말뿐일 때) */
 export const forcedSameKind = (a, b) => a.size === 1 && b.size === 1 && [...a][0] === [...b][0]
 
