@@ -1548,5 +1548,124 @@ function QUIZ_PARTS25() {
   return quizPartsList
 }
 
+/* 26. 단어시험 생성 규칙 보강 (2026-11-28) -------------------------- */
+console.log('\n[26] 생성 규칙 보강 아홉 가지 — 80줄 · 100줄 단어장으로')
+const { alignPartV } = await import('../src/lib/quizClient.js')
+const { NO_REASON } = await import('../src/lib/exportDocx.js')
+
+// 실제 단어장의 지문 크기 — 실력반은 80줄 · 지문 15개, 완성반은 100줄 · 지문 24개 (지문마다 표제어 1~8개)
+const PASSAGE_SIZES = {
+  80: [5, 7, 8, 5, 5, 4, 4, 5, 5, 6, 5, 4, 6, 5, 6],
+  100: [4, 3, 2, 8, 3, 6, 3, 3, 1, 7, 3, 5, 5, 4, 6, 2, 4, 3, 4, 3, 6, 4, 7, 4],
+}
+const POS_CYCLE = ['명', '동', '형', '명', '구', '부', '명', '동', '형', '명', '명', '동', '형', '구', '명', '부', '명', '동', '형', '구']
+// stemOf 는 676 을 넘으면 글자가 아닌 것이 섞인다 — 이 단어장은 따로 만든 말(vex..k)을 쓴다
+const bookStem = (i) => `vex${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}k`
+/**
+ * n 줄짜리 단어장. 지문 번호는 줄을 차례로 채운다 (지문마다 품사가 섞인다).
+ * - 어구 셋 가운데 둘은 자리 말이 든 표제어다 (hold one's … · … oneself) — 지문에는 채워진 형태로 나온다
+ * - 파생어는 네 줄마다 없음 · 다른 어미 하나 · -ly 부사뿐 · -ly 부사와 다른 어미
+ * - 유의어는 세 줄마다 둘 · 하나 · 없음, 반의어는 네 줄마다 하나
+ */
+const bookOf = (n) => {
+  const passageOfRow = PASSAGE_SIZES[n].flatMap((size, p) => Array.from({ length: size }, () => p + 1))
+  let phrases = 0
+  return Array.from({ length: n }, (_, i) => {
+    const stem = bookStem(i)
+    const pos = POS_CYCLE[i % POS_CYCLE.length]
+    let headword = stem
+    let surface = stem
+    if (pos === '동') surface = VERB_FORMS[i % 5](stem)
+    if (pos === '구') {
+      const kind = (phrases += 1) % 3
+      ;[headword, surface] = kind === 1 ? [`hold one's ${stem}`, `hold their ${stem}`] : kind === 2 ? [`${stem} oneself`, `${stem} themselves`] : [`${stem} up`, `${stem} up`]
+    }
+    return {
+      id: `b${i}`,
+      headword,
+      surface,
+      pos,
+      meaning: `뜻${i}`,
+      sentence: `They ${pos === '구' ? '' : 'saw '}${surface} there.`,
+      passageNo: passageOfRow[i],
+      passageLabel: `W-${passageOfRow[i]}`,
+      derivatives:
+        pos === '구'
+          ? []
+          : [[{ word: `${stem}ness`, pos: '명' }], [{ word: `${stem}ly`, pos: '부' }], [{ word: `${stem}ly`, pos: '부' }, { word: `${stem}ity`, pos: '명' }], []][i % 4],
+      synonyms: [[{ word: `${stem}alfa` }, { word: `${stem}beta` }], [{ word: `${stem}gamma` }], []][i % 3],
+      antonyms: i % 4 === 0 ? [{ word: `${stem}anti`, confidence: 4 }] : [],
+    }
+  })
+}
+const BOOKS = [80, 100].map((n) => ({ n, book: bookOf(n) }))
+check('점검용 단어장 — 80줄 · 100줄, 지문 15개 · 24개', BOOKS.map(({ book }) => `${book.length}/${new Set(book.map((r) => r.passageNo)).size}`).join() === '80/15,100/24')
+check('점검용 단어장 — 표제어가 서로 겹치지 않는다', BOOKS.every(({ book }) => new Set(book.map((r) => r.headword)).size === book.length))
+
+/**
+ * 재료(payload.V)로 AI 가 낼 법한 PART V. 정답은 표제어와 단어장 유의어, 오답은 만든 말이고 이유에 그 선지를 적어 둔다.
+ * 정답 개수는 3 · 2 · 2 · 2 · 1, 선지는 문항마다 다른 자리에서 시작한다.
+ */
+const fakeV = (payload) => ({
+  items: payload.items.map((it, q) => {
+    const right = [it.headword, ...it.synonyms].slice(0, [3, 2, 2, 2, 1][q % 5])
+    const wrong = Array.from({ length: 5 - right.length }, (_, k) => `mis${'abcd'[k]}${it.headword.replace(/[^a-z]/g, '')}`)
+    const all = [...wrong.map((word, k) => ({ word, role: k === 0 ? '근접' : '버림' })), ...right.map((word) => ({ word, role: '정답' }))]
+    const turned = [...all.slice(q % 5), ...all.slice(0, q % 5)]
+    return {
+      id: it.id,
+      sentence: `Sentence ${q} ${'word '.repeat(24)}_______________ here.`,
+      choices: turned.map((c) => c.word),
+      answers: turned.map((c, k) => (c.role === '정답' ? k + 1 : 0)).filter(Boolean),
+      roles: turned.map((c) => c.role),
+      reasons: turned.map((c) => (c.role === '정답' ? '' : `이유 ${c.word}`)),
+      hard: q === 0,
+      clues: ['x', 'y'],
+      translation: '해석',
+    }
+  }),
+})
+/** 정답해설 문서의 글 — PART V 만 넣어 만든다 */
+const answerDocText = async (data) => {
+  const doc = buildAnswerDoc({ title: '점검', head: {}, partI: [], partINotes: [], partIV: { items: [] }, partIVTexts: [], gen: { byPart: {}, choices: {} }, ...data })
+  return (await mammoth.extractRawText({ buffer: await Packer.toBuffer(doc) })).value.replace(/\s+/g, ' ')
+}
+
+// (1) PART V — 정답이 아닌 선지마다 틀린 이유
+check('(1) 프롬프트 — 오답은 하나도 빠짐없이 이유, 칸 수는 선지와 같게', buildPartVPrompt(payloadsOf(plain.parts).V).includes('하나도 빠짐없이') && buildPartVPrompt(payloadsOf(plain.parts).V).includes('칸 수가 같다'))
+check('(1) 정답해설 — 이유를 받지 않던 예전 결과는 오답 줄을 만들지 않는다 (wrongWhy 한 줄을 쓴다)', wrongReasons({ choices: ['a', 'b'], answers: [1], wrongWhy: '옛 설명' }) === '')
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const payload = payloadsOf(a.parts).V
+  check(`${n}줄 — 35문항을 채운다`, a.ok && picked(a).length === 35, JSON.stringify(a.shortages))
+
+  // AI 가 이유 칸 하나를 빼고 보낸 문항 — 끝자리 오답의 이유가 없다
+  const short = fakeV(payload)
+  const victim = short.items.find((it) => !it.answers.includes(5))
+  const lost = victim.choices[4]
+  victim.reasons = victim.reasons.slice(0, 4)
+  const ownReason = (it) => it.choices.every((c, k) => it.reasons[k] === (it.answers.includes(k + 1) || c === lost ? '' : `이유 ${c}`))
+  // 칸을 맞추지 않으면 그 문항은 이유가 선지를 따라가지 못한다 (고치기 전)
+  const unaligned = [1, 2, 3].map((s) => arrangePartV(JSON.parse(JSON.stringify(short)), rng(n + s)).items.find((it) => it.id === victim.id))
+  check(`${n}줄 (1) 칸 수를 맞추지 않고 섞으면 이유가 남의 선지에 붙는다`, unaligned.some((it) => !ownReason(it)))
+  const arranged = arrangePartV(alignPartV(short), rng(n)).items
+  check(`${n}줄 (1) 칸 수를 맞춘 뒤 섞으면 이유가 제 선지를 따라간다`, arranged.every(ownReason) && arranged.every((it) => it.reasons.length === 5 && it.roles.length === 5))
+  const issues = checkPart('V', { items: arranged }, payload)
+  check(`${n}줄 (1) 이유가 빈 오답을 검사가 짚는다`, issues.filter((x) => x.includes('틀린 이유가 없는 오답')).length === 1 && issues.some((x) => x.endsWith(`틀린 이유가 없는 오답: ${lost}`)), issues.join(' · '))
+  const moved = arranged.find((it) => it.id === victim.id)
+  check(`${n}줄 (1) 정답해설 오답 줄 — 정답이 아닌 선지가 모두 나오고, 빈 이유는 드러난다`,
+    arranged.every((it) => it.choices.every((c, k) => it.answers.includes(k + 1) !== wrongReasons(it).includes(`${'①②③④⑤'[k]} ${c} — `))) &&
+      wrongReasons(moved).includes(`${lost} — ${NO_REASON}`) && arranged.filter((it) => wrongReasons(it).includes(NO_REASON)).length === 1,
+    wrongReasons(moved))
+  const docText = await answerDocText({ gen: { byPart: { V: { result: { items: arranged } } }, choices: {} } })
+  check(`${n}줄 (1) 정답해설 문서에도 오답 ${arranged.reduce((s, it) => s + 5 - it.answers.length, 0)}개가 모두 실린다`,
+    arranged.every((it) => it.choices.every((c, k) => it.answers.includes(k + 1) || docText.includes(`${'①②③④⑤'[k]} ${c} — `))) && docText.includes(`${lost} — ${NO_REASON}`))
+
+  // 생성 흐름 — 받은 결과의 칸 수를 맞춘 뒤 섞어 저장하고, 빈 이유를 검사에 올린다
+  const flow = await withFetch([short, { items: [] }], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['V'] }))
+  const made26 = flow.out.byPart.V
+  check(`${n}줄 (1) 생성 — 이유가 선지를 따라가 저장되고 빈 이유가 검사에 뜬다`, made26.result.items.every(ownReason) && made26.issues.some((x) => x.endsWith(`틀린 이유가 없는 오답: ${lost}`)), made26.issues.join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

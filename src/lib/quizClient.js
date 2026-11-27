@@ -134,6 +134,24 @@ export function resolveHints(result, payload) {
 /* PART V — 선지 자리와 문항 순서는 코드가 정한다                       */
 /* ------------------------------------------------------------------ */
 
+/**
+ * 선지마다 붙는 표시(roles)와 틀린 이유(reasons)를 선지와 같은 칸 수로 맞춘다. 받은 결과를 고쳐 쓴다.
+ *
+ * AI 가 한 칸을 빼고 보내면(선지 다섯에 이유 네 칸) 칸 수가 달라 선지를 섞을 때 이유가 선지를 따라가지 못한다 —
+ * 섞인 선지 옆에 남의 이유가 붙고, 끝자리 오답은 이유 없이 남아 정답해설에서 빠진다. 섞기 전에 모자란 칸은 비워 채우고
+ * 남는 칸은 버린다. 비어 있는 오답 이유는 검사(checkV)가 짚고, 정답해설에도 빈 채로 드러난다(wrongReasons).
+ * roles 가 아예 없으면 그대로 둔다 — 검사가 "표시가 없음" 으로 짚는다.
+ */
+export function alignPartV(result) {
+  for (const it of result?.items || []) {
+    if (!Array.isArray(it?.choices)) continue
+    const fit = (list) => it.choices.map((_, k) => (Array.isArray(list) ? list[k] ?? '' : ''))
+    if (Array.isArray(it.roles)) it.roles = fit(it.roles)
+    it.reasons = fit(it.reasons)
+  }
+  return result
+}
+
 /** 0 … n-1 을 무작위로 늘어놓는다 (Fisher–Yates) */
 function randomOrder(n, random) {
   const order = Array.from({ length: n }, (_, i) => i)
@@ -656,8 +674,8 @@ export async function generateQuizParts({ parts, model, effort, startNo = 31, on
         if (part === 'V') for (const it of result?.items || []) it.sentence = neutralArticles(it.sentence)
         if (part === 'VI' && result) result.story = neutralArticles(result.story)
         // PART V 의 선지 자리와 문항 순서는 코드가 다시 놓는다 — AI 는 매주 같은 자리에 정답을 둔다.
-        // 점검과 검사가 선지 번호로 말하므로 그보다 먼저 한다
-        if (part === 'V') arrangePartV(result)
+        // 점검과 검사가 선지 번호로 말하므로 그보다 먼저 한다. 섞기 전에 이유 · 표시의 칸 수를 선지에 맞춘다
+        if (part === 'V') arrangePartV(alignPartV(result))
         // PART V 는 만든 뒤 정답 없이 한 번 더 풀어 복수 정답을 점검한다 (시험지 검수 기준)
         if (part === 'V') await checkPartVAnswers(result, { model, effort })
         byPart[part] = {

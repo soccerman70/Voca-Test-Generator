@@ -96,13 +96,18 @@ function headWidth(text, pt = 10) {
 
 /**
  * PART V 정답해설의 "오답" 줄 — `① enemy — 반대 방향 … / ③ acquaintance — …`.
- * 오답마다 틀린 이유를 한 마디씩 싣는다(시험지 검수 기준). reasons 가 없으면 빈 문자열.
+ * 오답마다 틀린 이유를 한 마디씩 싣는다(시험지 검수 기준). reasons 가 없으면(예전 결과) 빈 문자열.
+ *
+ * 이유가 빈 오답도 줄에서 빼지 않는다 — `⑤ stood up to her — (이유 없음)`. 예전에는 말없이 빼서, 정답해설만 보면
+ * 오답 하나의 이유가 빠진 것을 알 수 없었다(검수에서야 드러났다). 정답이 아닌 선지는 모두 이 줄에 나온다.
  */
+export const NO_REASON = '(이유 없음)'
+
 export function wrongReasons(it) {
+  if (!Array.isArray(it.reasons)) return ''
   const answers = it.answers || []
-  const reasons = Array.isArray(it.reasons) ? it.reasons : []
   return (it.choices || [])
-    .map((c, k) => (answers.includes(k + 1) || !String(reasons[k] || '').trim() ? '' : `${'①②③④⑤'[k]} ${c} — ${String(reasons[k]).trim()}`))
+    .map((c, k) => (answers.includes(k + 1) ? '' : `${'①②③④⑤'[k]} ${c} — ${String(it.reasons[k] || '').trim() || NO_REASON}`))
     .filter(Boolean)
     .join(' / ')
 }
