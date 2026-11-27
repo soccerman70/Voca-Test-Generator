@@ -325,11 +325,15 @@ function checkIII(result) {
   return issues
 }
 
-function checkV(result) {
+/**
+ * @param {{items?: Array<{id, headword, synonyms: string[]}>}} [payload] 재료. 주면 오답이 그 표제어의 단어장 유의어인지 견준다
+ */
+function checkV(result, payload) {
   const issues = []
   const items = result?.items || []
   if (items.length !== 5) issues.push(`문항이 ${items.length}개 (5개여야 함)`)
 
+  const material = new Map((payload?.items || []).map((p) => [String(p.id), p]))
   const counts = []
   items.forEach((it, index) => {
     const n = countWords(it.sentence)
@@ -350,11 +354,19 @@ function checkV(result) {
 
     if (answers.length > 3) issues.push(`정답이 ${answers.length}개인 문항이 있음 (1~3개)`)
 
+    const no = `${26 + index}번`
+
+    // 단어장은 나눠 준 뒤 고칠 수 없다 — 그 표제어의 단어장 유의어를 오답으로 쓰면 시험이 단어장과 부딪힌다.
+    // 굴절형까지 같은 말로 본다. 재료가 없거나 유의어 칸이 빈 표제어는 견줄 것이 없다
+    const source = material.get(String(it.id))
+    const taught = new Set((source?.synonyms || []).map((w) => inflectionKey(w)).filter(Boolean))
+    const clash = wrong.filter((w) => taught.has(inflectionKey(w)))
+    if (clash.length) issues.push(`${no} — 오답 ${clash.join(', ')} 은(는) ${source.headword} 의 단어장 유의어 (단어장과 부딪힘)`)
+
     /*
      * 오답이 모두 반대 방향이면 쉬운 반대말을 지우고 남은 것을 다 고르면 풀린다(시험지 검수 06-30 · 07-26).
      * 버리는 오답(반대 방향 쉬운 말) 1개 이상, 근접 오답(같은 방향 · 비슷한 형태) 정확히 1개.
      */
-    const no = `${26 + index}번`
     const roles = Array.isArray(it.roles) ? it.roles : []
     if (roles.length !== 5) {
       issues.push(`${no} — 선택지 표시(roles)가 없음`)

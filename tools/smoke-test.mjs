@@ -1593,7 +1593,8 @@ const bookOf = (n) => {
         pos === '구'
           ? []
           : [[{ word: `${stem}ness`, pos: '명' }], [{ word: `${stem}ly`, pos: '부' }], [{ word: `${stem}ly`, pos: '부' }, { word: `${stem}ity`, pos: '명' }], []][i % 4],
-      synonyms: [[{ word: `${stem}alfa` }, { word: `${stem}beta` }], [{ word: `${stem}gamma` }], []][i % 3],
+      // 자음으로 끝나게 둔다 — -as 로 끝나는 말은 복수 s 를 떼지 않아(atlas) 굴절형 점검에 쓸 수 없다
+      synonyms: [[{ word: `${stem}alf` }, { word: `${stem}bet` }], [{ word: `${stem}gam` }], []][i % 3],
       antonyms: i % 4 === 0 ? [{ word: `${stem}anti`, confidence: 4 }] : [],
     }
   })
@@ -1665,6 +1666,29 @@ for (const { n, book } of BOOKS) {
   const flow = await withFetch([short, { items: [] }], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['V'] }))
   const made26 = flow.out.byPart.V
   check(`${n}줄 (1) 생성 — 이유가 선지를 따라가 저장되고 빈 이유가 검사에 뜬다`, made26.result.items.every(ownReason) && made26.issues.some((x) => x.endsWith(`틀린 이유가 없는 오답: ${lost}`)), made26.issues.join(' · '))
+}
+
+// (2) PART V — 그 표제어의 단어장 유의어는 오답으로 쓰지 않는다
+const taughtIssues = (result, payload) => checkPart('V', result, payload).filter((x) => x.includes('단어장 유의어'))
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const payload = payloadsOf(a.parts).V
+  const prompt2 = buildPartVPrompt(payload)
+  check(`${n}줄 (2) 프롬프트 — 문항마다 "오답으로 쓰지 말 말" 에 그 표제어의 단어장 유의어`,
+    payload.items.length === 5 && payload.items.every((it) => it.synonyms.length >= 2 && prompt2.includes(`오답으로 쓰지 말 말: ${it.synonyms.join(', ')}`)) && prompt2.includes('단어장 유의어를 오답으로 쓰지 마라'))
+  const clean = arrangePartV(alignPartV(fakeV(payload)), rng(n))
+  check(`${n}줄 (2) 유의어를 정답으로만 쓴 시험지는 걸리지 않는다`, taughtIssues(clean, payload).length === 0, taughtIssues(clean, payload).join(' · '))
+  // 정답이 둘인 문항은 둘째 유의어가 남는다 — 그 말(굴절형)을 오답 자리에 넣은 응답
+  const tainted = fakeV(payload)
+  const at = tainted.items.findIndex((it) => it.answers.length === 2)
+  const source = payload.items[at]
+  const wrongAt = tainted.items[at].roles.indexOf('버림')
+  tainted.items[at].choices[wrongAt] = `${source.synonyms[1]}s`
+  const hit = taughtIssues(arrangePartV(alignPartV(tainted), rng(n)), payload)
+  check(`${n}줄 (2) 단어장 유의어(굴절형)를 오답으로 쓰면 짚는다`, hit.length === 1 && hit[0].includes(`오답 ${source.synonyms[1]}s`) && hit[0].includes(`${source.headword} 의 단어장 유의어`), hit.join(' · '))
+  check(`${n}줄 (2) 재료가 없으면 건너뛴다`, taughtIssues(tainted).length === 0)
+  const noSyn = { items: payload.items.map((it) => ({ ...it, synonyms: [] })) }
+  check(`${n}줄 (2) 유의어 칸이 빈 표제어는 건너뛴다 — 프롬프트 줄도 없다`, taughtIssues(tainted, noSyn).length === 0 && !buildPartVPrompt(noSyn).includes('오답으로 쓰지 말 말:'))
 }
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
