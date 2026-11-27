@@ -400,11 +400,17 @@ items 는 입력 ${items.length}개 전부를 순서대로 포함해야 한다. 
 /* ------------------------------------------------------------------ */
 
 /**
- * @param {{items, startNo?: number, opening?: number, ending?: number}} payload
+ * @param {{items, startNo?: number, opening?: number, ending?: number, names?: string[]}} payload
  *   opening · ending 은 STORY_OPENINGS · STORY_ENDINGS 의 번호. 없으면 여기서 무작위로 고른다 —
  *   같은 틀을 매주 되풀이하지 않게 한다.
+ *   names 는 최근 시험지 이야기에 나온 이름이다. 같은 이름이 주마다, 두 반에 되풀이되지 않게 "쓰지 말 이름" 으로 싣는다.
+ *   화면에서 온 값이라 글자만 받고 개수 · 길이를 묶는다. 없으면 그 절을 넣지 않는다.
  */
-export function buildPartVIPrompt({ items, startNo = 31, opening, ending, avoid }) {
+export function buildPartVIPrompt({ items, startNo = 31, opening, ending, avoid, names }) {
+  const usedNames = (Array.isArray(names) ? names : []).filter((n) => typeof n === 'string' && /^[A-Za-z][A-Za-z'’-]{1,29}$/.test(n)).slice(0, 20)
+  const namesBlock = usedNames.length
+    ? `\n\n## 쓰지 말 이름\n최근 시험지의 이야기에 나온 이름이다. 이 이야기의 인물 이름(성 · 이름 모두)으로 다시 쓰지 마라: ${usedNames.join(', ')}`
+    : ''
   const pick = (list, i) => list[Number.isInteger(i) && i >= 0 && i < list.length ? i : Math.floor(Math.random() * list.length)]
   const openWith = pick(STORY_OPENINGS, opening)
   const endWith = pick(STORY_ENDINGS, ending)
@@ -445,7 +451,7 @@ ${COMMON}
 - 앞뒤 맥락만으로 어떤 단어가 들어갈지 추론할 수 있어야 한다.
 
 ## 넣을 단어
-${body}${avoidBlock(avoid)}
+${body}${avoidBlock(avoid)}${namesBlock}
 
 ## 출력 형식
 {

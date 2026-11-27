@@ -99,6 +99,80 @@ export function storyPatternIssues(story) {
   return issues
 }
 
+/* ------------------------------------------------------------------ */
+/* PART VI 이야기의 인물 이름 — 최근 시험지에 나온 이름은 다시 쓰지 않는다 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 이름을 살펴볼 최근 시험지 수. 앱이 들고 있는 시험지(지금 단어장의 시험지 + 단어장을 바꾸며 보관된 직전 작업의 시험지)를
+ * 합쳐 최근 것부터 이만큼 본다 — 두 반을 번갈아 만들면 두 반의 시험지가 함께 들어온다.
+ */
+export const RECENT_STORIES = 6
+
+/** 대문자로 시작하지만 이름이 아닌 말 — 호칭, 요일 · 달, 문장 첫머리에 흔한 말 */
+const NOT_NAMES = new Set(
+  (
+    'Dr Mr Mrs Ms Miss Sir Madam Prof Professor Doctor Chef Captain Coach Nurse Officer Judge Aunt Uncle Grandma Grandpa Mom Dad ' +
+    'Monday Tuesday Wednesday Thursday Friday Saturday Sunday ' +
+    'January February March April May June July August September October November December ' +
+    'He She They We You It His Her Their Its My Our Your The A An This That These Those Each Every Some Many Most All Both No Another ' +
+    'But And So Yet Or Then Now Still Later Soon Finally Instead Meanwhile Suddenly Slowly Quietly Today Tonight Tomorrow Yesterday ' +
+    'Once When While After Before As At In On By For From With Without Because Although Though Since Until If Even Just Only Not ' +
+    'There Here What Why How Who Where Which Whose Outside Inside Across Behind Beside Under Over Through During Above Below Near ' +
+    'Around Between Among Nothing Nobody Everyone Someone Something Everything Maybe Perhaps Again Already Never Always Sometimes Often ' +
+    'One Two Three Four Five Six Seven Eight Nine Ten First Next Last'
+  ).split(' ')
+)
+const TITLES = new Set(['Dr', 'Mr', 'Mrs', 'Ms', 'Prof', 'St'])
+
+/**
+ * 이야기에 나온 사람 이름(과 그 밖의 고유한 이름)을 코드로 뽑는다 — AI 를 부르지 않는다.
+ *
+ * 대문자로 시작하는 낱말 가운데
+ *   - 문장 가운데에 한 번이라도 나온 것 (문장 첫 낱말은 원래 대문자라 가릴 수 없다)
+ *   - 문장 첫머리에만 나왔더라도 두 번 이상이고, 소문자로는 한 번도 안 나온 것 (주인공 이름은 되풀이된다)
+ * 호칭(Dr. · Mr.) · 요일 · 달 · 문장 첫머리에 흔한 말은 뺀다. 지명도 함께 잡힐 수 있다 — "쓰지 말 이름" 에 하나 더 실릴 뿐이다.
+ * 놓치는 것은 문장 첫머리에 딱 한 번 나온 이름이다.
+ *
+ * @param {string} story `{31}` 같은 빈칸 표시가 든 본문
+ * @returns {string[]} 나온 순서대로, 겹치지 않게
+ */
+export function storyNames(story) {
+  const text = String(story || '').replace(/\{\d+\}/g, 'blank')
+  const inside = new Map()
+  const leading = new Map()
+  const lower = new Set()
+  const order = []
+  let last = ''
+  for (const m of text.matchAll(/[A-Za-z]+(?:['’-][A-Za-z]+)*/g)) {
+    const word = m[0].replace(/['’]s$/, '')
+    // 앞쪽의 공백 · 여는 따옴표를 걷고 본다. 글의 맨 앞이거나 문장을 끝내는 부호 뒤면 문장 첫 낱말이다 (호칭의 마침표는 아니다)
+    const before = text.slice(0, m.index).replace(/[\s"'“”‘’(]+$/, '')
+    const starts = !before || (/[.!?…]$/.test(before) && !(before.endsWith('.') && TITLES.has(last)))
+    last = word
+    if (/^[a-z]/.test(word)) lower.add(word.toLowerCase())
+    if (!/^[A-Z][a-z]+/.test(word) || NOT_NAMES.has(word)) continue
+    const counts = starts ? leading : inside
+    counts.set(word, (counts.get(word) || 0) + 1)
+    if (!order.includes(word)) order.push(word)
+  }
+  return order.filter((word) => inside.has(word) || (leading.get(word) >= 2 && !lower.has(word.toLowerCase())))
+}
+
+/**
+ * 최근 시험지 이야기에 나온 이름 — PART VI 를 만들 때 "쓰지 말 이름" 으로 넘긴다 (같은 이름이 주마다 되풀이됐다).
+ * 이야기가 있는 시험지를 만든 때가 늦은 것부터 limit 개 본다. 보관된 시험지가 없으면 빈 배열이다.
+ * @param {Array<{createdAt?: number, gen?: object}>} quizzes 앱이 들고 있는 시험지들
+ */
+export function recentStoryNames(quizzes, limit = RECENT_STORIES) {
+  const stories = (quizzes || [])
+    .filter((q) => q?.gen?.byPart?.VI?.result?.story)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, limit)
+    .map((q) => q.gen.byPart.VI.result.story)
+  return [...new Set(stories.flatMap(storyNames))]
+}
+
 /**
  * PART III 힌트는 두 글자까지만 보여준다 — 사용자 결정 (Week 03 검수 20번).
  * 예전에는 정답 하나로 좁혀질 때까지 늘렸는데(Week 09 검수 뒤), subsequent 의 반의어가 prev___ 로 네 글자나 드러났다.

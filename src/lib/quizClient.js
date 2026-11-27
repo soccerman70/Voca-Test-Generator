@@ -25,6 +25,7 @@ import {
   STORY_ENDINGS,
   CHOICE_ROLES,
   derivativeGuard,
+  storyNames,
 } from './quizRules.js'
 
 /**
@@ -61,8 +62,9 @@ const shownIn = (sentences, candidates) =>
 
 /**
  * @param {object} meanings PART I 에서 사람이 좁혀 바꾼 뜻 { [rowId]: '차등적으로' }
+ * @param {{avoidNames?: string[]}} [options] avoidNames — 최근 시험지 이야기에 나온 이름 (recentStoryNames). PART VI 가 다시 쓰지 않게 한다
  */
-export function buildPayloads(parts, startNo = 31, meanings = {}) {
+export function buildPayloads(parts, startNo = 31, meanings = {}, { avoidNames = [] } = {}) {
   const ivSentences = parts.IV.map((r) => r.sentence || '')
   // PART I 정답은 학생이 쓰는 말이다. 다른 PART 의 글에 나오면 답이 드러난다
   const partIAnswers = parts.I.map((r) => r.headword).filter(Boolean)
@@ -105,6 +107,8 @@ export function buildPayloads(parts, startNo = 31, meanings = {}) {
       opening: Math.floor(Math.random() * STORY_OPENINGS.length),
       ending: Math.floor(Math.random() * STORY_ENDINGS.length),
       avoid: partIAnswers,
+      // 최근 시험지 이야기에 나온 이름. 보관된 시험지가 없으면 칸을 두지 않는다
+      ...(avoidNames.length ? { names: avoidNames } : {}),
     },
   }
 }
@@ -418,6 +422,10 @@ function checkVI(result, payload) {
 
   issues.push(...storyPatternIssues(story))
 
+  // 최근 시험지 이야기에 나온 이름을 다시 썼는지 (같은 이름이 주마다 되풀이됐다). 넘긴 이름이 없으면 볼 것이 없다
+  const reused = storyNames(story).filter((name) => (payload.names || []).includes(name))
+  if (reused.length) issues.push(`최근 시험지 이야기에 나온 이름을 다시 씀 (${reused.join(', ')})`)
+
   // 빈칸이 한곳에 몰리지 않아야 한다
   const positions = marks.map((m) => story.indexOf(m))
   for (let i = 1; i < positions.length; i += 1) {
@@ -666,10 +674,12 @@ export async function guardPartIII(first, payload, { model, effort, signal } = {
  *
  * only 를 주면 그 PART 만 다시 만들고 나머지는 previous(지난 결과) 그대로 둔다.
  * 검사에 걸린 PART 하나 때문에 멀쩡한 셋까지 버리지 않게 한다.
+ *
+ * avoidNames — 최근 시험지 이야기에 나온 이름 (recentStoryNames). PART VI 프롬프트에 "쓰지 말 이름" 으로 실린다.
  */
-export async function generateQuizParts({ parts, model, effort, startNo = 31, onProgress, signal, only, previous, meanings }) {
+export async function generateQuizParts({ parts, model, effort, startNo = 31, onProgress, signal, only, previous, meanings, avoidNames }) {
   const targets = only?.length ? QUIZ_PARTS.filter((p) => only.includes(p)) : QUIZ_PARTS
-  const fresh = buildPayloads(parts, startNo, meanings)
+  const fresh = buildPayloads(parts, startNo, meanings, { avoidNames: avoidNames || [] })
   // 다시 만들지 않는 PART 는 지난 재료를 그대로 둔다 (VI 의 도입 · 마무리 틀도)
   const payloads = previous?.payloads
     ? Object.fromEntries(QUIZ_PARTS.map((p) => [p, targets.includes(p) ? fresh[p] : previous.payloads[p] || fresh[p]]))

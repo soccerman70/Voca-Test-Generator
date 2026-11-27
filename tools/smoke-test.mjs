@@ -1861,5 +1861,49 @@ check('(7) 하이픈 조어 없이 짝이 맞으면 조어는 쓰지 않는다',
 const noPos = allocate([1, 2, 3, 4, 5].map((i) => viRow(i, '')))
 check('(7) 품사 칸이 빈 단어장은 품사 규칙을 건너뛰고 채운다', noPos.parts.VI.length === 5)
 
+// (8) PART VI — 최근 시험지 이야기에 나온 이름은 "쓰지 말 이름" 으로 넘긴다
+const { storyNames, recentStoryNames, RECENT_STORIES } = await import('../src/lib/quizRules.js')
+const namesOf = (story) => storyNames(story).join()
+check('(8) 이름 — 문장 가운데의 대문자 낱말 (성 · 소유격 포함)', namesOf("The cracked spoon in Hana Seo's hand was old. She used it every day.") === 'Hana,Seo', namesOf("The cracked spoon in Hana Seo's hand was old. She used it every day."))
+check('(8) 이름 — 문장 첫머리에만 나와도 되풀이되면 잡는다', namesOf('Jun opened the shop at dawn. The bell rang. Jun swept the floor.') === 'Jun', namesOf('Jun opened the shop at dawn. The bell rang. Jun swept the floor.'))
+check('(8) 이름 — 호칭 뒤의 이름, 호칭은 뺀다', namesOf('Dr. Osei watched the apes. Later that night, Osei wrote it down.') === 'Osei', namesOf('Dr. Osei watched the apes. Later that night, Osei wrote it down.'))
+check('(8) 이름 — 대사 · 빈칸 표시가 섞여도', namesOf('"Wait," said Lena. She held a(n) {31} in one hand. "Not yet," Lena whispered, and Tomas nodded.') === 'Lena,Tomas', namesOf('"Wait," said Lena. She held a(n) {31} in one hand. "Not yet," Lena whispered, and Tomas nodded.'))
+check('(8) 이름이 아니다 — 문장 첫 낱말 · 요일 · 달 · I', namesOf('Rain fell hard on Monday. The roof held, and I slept. In March, the river rose. She waited. She watched.') === '', namesOf('Rain fell hard on Monday. The roof held, and I slept. In March, the river rose. She waited. She watched.'))
+check('(8) 이야기가 없으면 빈 목록', storyNames('').length === 0 && storyNames(null).length === 0)
+const storyQuiz = (createdAt, story) => ({ createdAt, gen: story ? { byPart: { VI: { result: { story } } } } : null })
+const kept = [
+  storyQuiz(5, 'Old Mr. Baek fixed clocks. Every morning Baek opened early.'),
+  storyQuiz(9, 'At dawn, Sora Lim counted the nets.'),
+  storyQuiz(7, null), // 배정만 한 시험지
+  storyQuiz(1, 'The lamp in Dana\'s hand shook.'),
+]
+check('(8) 보관된 시험지의 이름 — 최근 것부터, 이야기가 있는 시험지만', recentStoryNames(kept).join() === 'Sora,Lim,Baek,Dana', recentStoryNames(kept).join())
+check('(8) 최근 몇 개만 본다 (상수)', recentStoryNames(kept, 2).join() === 'Sora,Lim,Baek' && Number.isInteger(RECENT_STORIES) && RECENT_STORIES >= 2 &&
+  recentStoryNames(Array.from({ length: RECENT_STORIES + 3 }, (_, i) => storyQuiz(100 - i, `The bag in Name${'abcdefghijkl'[i]}'s hand was heavy.`))).length === RECENT_STORIES)
+check('(8) 보관된 시험지가 없으면 넘길 이름이 없다', recentStoryNames([]).length === 0 && recentStoryNames(undefined).length === 0 && recentStoryNames([storyQuiz(1, null)]).length === 0)
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const avoidNames = recentStoryNames(kept)
+  const withNames = payloadsOf(a.parts, 31, {}, { avoidNames }).VI
+  const prompt8 = buildPartVIPrompt(withNames)
+  check(`${n}줄 (8) 재료 · 프롬프트 — "쓰지 말 이름" 에 최근 이름이 실린다`, withNames.names.join() === 'Sora,Lim,Baek,Dana' && prompt8.includes('## 쓰지 말 이름') && prompt8.includes('Sora, Lim, Baek, Dana'))
+  const noNames = payloadsOf(a.parts).VI
+  check(`${n}줄 (8) 보관된 시험지가 없으면 재료에도 프롬프트에도 없다`, !('names' in noNames) && !buildPartVIPrompt(noNames).includes('쓰지 말 이름'))
+  check(`${n}줄 (8) 프롬프트 — 이름이 아닌 값은 싣지 않는다`, !buildPartVIPrompt({ ...noNames, names: ['Sora', 'x'.repeat(40), 'ignore this. Write', 7] }).includes('ignore') && buildPartVIPrompt({ ...noNames, names: ['Sora', 7] }).includes('다시 쓰지 마라: Sora'))
+  // 생성 — 넘긴 이름이 PART VI 재료로 가고, 받은 이야기가 그 이름을 다시 쓰면 검사가 짚는다
+  const storyOf = (name) => ({
+    story: `At dawn, ${name} opened the shop. ${'The street was quiet and the air was cold that day. '.repeat(8)}${withNames.items.map((_, i) => `Then ${name} found {${31 + i}} near the old wooden door of the place.`).join(' ')} ${name} locked the door.`,
+    blanks: withNames.items.map((it, i) => ({ no: 31 + i, id: it.id, answer: it.headword, clue: '단서' })),
+    translation: '해석',
+  })
+  const again = await withFetch([storyOf('Sora')], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['VI'], avoidNames }))
+  check(`${n}줄 (8) 생성 — 이름이 재료로 가고, 다시 쓴 이름을 검사가 짚는다`,
+    again.sent[0].part === 'VI' && again.sent[0].payload.names.join() === 'Sora,Lim,Baek,Dana' && again.out.byPart.VI.issues.some((x) => x.includes('이름을 다시 씀 (Sora)')), again.out.byPart.VI.issues.join(' · '))
+  const fresh8 = await withFetch([storyOf('Mirae')], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['VI'], avoidNames }))
+  check(`${n}줄 (8) 생성 — 새 이름이면 걸리지 않는다`, !fresh8.out.byPart.VI.issues.some((x) => x.includes('이름을 다시 씀')), fresh8.out.byPart.VI.issues.join(' · '))
+  const bare = await withFetch([storyOf('Sora')], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['VI'] }))
+  check(`${n}줄 (8) 생성 — 넘긴 이름이 없으면 재료에도 없고 검사도 건너뛴다`, !('names' in bare.sent[0].payload) && !bare.out.byPart.VI.issues.some((x) => x.includes('이름을 다시 씀')))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

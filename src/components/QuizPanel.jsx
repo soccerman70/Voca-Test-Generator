@@ -13,7 +13,7 @@ import {
 } from '../lib/quizClient.js'
 import { downloadTest, downloadAnswers, testHeadParts, wrongReasons } from '../lib/exportDocx.js'
 import { DEFAULT_TITLE } from '../lib/exportXlsx.js'
-import { partThreeAnswers, partFourNotes } from '../lib/quizRules.js'
+import { partThreeAnswers, partFourNotes, recentStoryNames } from '../lib/quizRules.js'
 
 let quizSeq = 0
 
@@ -104,6 +104,7 @@ function QuizBody({ quiz }) {
     quizzes,
     quizBusy,
     selections,
+    prevWork,
     addQuiz,
     updateQuiz,
     setQuizBusy,
@@ -172,6 +173,9 @@ function QuizBody({ quiz }) {
         model,
         effort,
         meanings,
+        // 보관된 시험지(지금 단어장의 시험지 + 단어장을 바꾸며 보관된 직전 작업의 시험지) 이야기에 나온 이름은 다시 쓰지 않는다.
+        // 두 반을 번갈아 만들면 다른 반의 이야기가 직전 작업에 있다. 보관된 시험지가 없으면 빈 목록이다
+        avoidNames: recentStoryNames([...quizzes, ...(prevWork?.state?.quizzes || [])]),
         onProgress: (p) => setQuizBusy(id, p),
         only: list,
         previous: list ? storedGen : null,
