@@ -454,7 +454,10 @@ for (const seed of [11, 22, 33]) {
 
 // 시험지는 언제나 섞은 뒤 뽑는다 (allocateShuffled). 섞지 않으면 문항이 단어장 앞쪽에서만 나온다
 const backHalf = (a) => picked(a).filter((r) => Number(r.id.slice(1)) >= quizRows.length / 2).length
-check('섞지 않으면 35문항이 모두 단어장 앞 절반에서 나온다', backHalf(plain) === 0, `뒤 절반 ${backHalf(plain)}개`)
+// PART I 은 뜻이 하나로 좁혀지는 말을 먼저 찾느라 뒤쪽까지 가므로(아래 [25]) 나머지 다섯 PART 로 본다
+const backHalfExceptI = (a) =>
+  Object.entries(a.parts).filter(([k]) => k !== 'I').flatMap(([k, v]) => (k === 'III' ? v.all : v)).filter((r) => Number(r.id.slice(1)) >= quizRows.length / 2).length
+check('섞지 않으면 PART I 밖의 25문항이 모두 단어장 앞 절반에서 나온다', backHalfExceptI(plain) === 0, `뒤 절반 ${backHalfExceptI(plain)}개`)
 const drawn = allocateShuffled(quizRows)
 check('allocateShuffled — 시드를 뽑아 돌려준다', Number.isInteger(drawn.seed) && drawn.seed >= 0 && drawn.seed < 2 ** 31, String(drawn.seed))
 check('allocateShuffled — 그 시드로 같은 배정이 다시 나온다', idsOf(drawn) === idsOf(allocate(quizRows, { seed: drawn.seed })))
@@ -1277,7 +1280,7 @@ st().dismissPrevWork()
 /* 24. PART III 파생어 가드레일 ---------------------------------- */
 console.log('\n[24] PART III 파생어 가드레일 — 보기와 정답의 끝 · 같은 방식 · 두 문항이 같은 유형')
 const { suffixOf, derivationKind, kindLabel, sameEnding, affixOnly, answerKinds, forcedSameKind, derivativeGuard } = await import('../src/lib/quizRules.js')
-const { guardPartIII, GUARD_RETRIES } = await import('../src/lib/quizClient.js')
+const { guardPartIII, GUARD_RETRIES, QUIZ_PARTS: quizPartsList } = await import('../src/lib/quizClient.js')
 
 check('어미 계열 — -ption · -ution 은 같은 -tion', suffixOf('assumption') === suffixOf('evolution') && suffixOf('decision') === '-tion 명사화')
 check('어미 계열 — rhetorical 은 -ic 이 아니라 -al (archival 과 같다)', suffixOf('rhetorical') === suffixOf('archival') && suffixOf('rhetorical') === '-al 파생' && suffixOf('economic') === '-ic 형용사')
@@ -1406,6 +1409,113 @@ check('검사 — 걸린 채 남으면 짚는다', iiiIssues.some((x) => x.inclu
 const made24 = await withFetch([badIII, goodIII], () => generateQuizParts({ parts: plain.parts, model: 'm', effort: 'e', only: ['III'] }))
 const madeIII = made24.out.byPart.III
 check('생성 — 처음 결과가 걸리면 다시 만든 결과가 저장된다', made24.sent.length === 2 && madeIII.guardRetries === 1 && madeIII.result.items[0].left === 'modern' && !madeIII.issues.some((x) => x.includes('둘 다')), madeIII.issues.join(' · '))
+
+/* 25. 실력반 Week 01 검수 — 조어 · PART I 유의어 겹침 · PART IV 형태 근거 ---- */
+console.log('\n[25] 실력반 Week 01 검수 — 하이픈 조어는 II · VI 에서 미루고, PART I 은 뜻이 좁혀지는 말부터, PART IV 해설에 형태 근거')
+const { isHyphenCompound, rivalSynonyms, formNameFits, formNote, partFourNotes, VERB_FORM_NAMES } = await import('../src/lib/quizRules.js')
+const { buildPartIVFormPrompt } = await import('../server/quizPrompts.js')
+const { buildAnswerDoc } = await import('../src/lib/exportDocx.js')
+const { Packer } = await import('docx')
+
+// (1) 하이픈으로 이은 조어
+check('하이픈으로 이은 말을 알아본다', ['feast-of-digits', 'disciplinarian-in-chief', 'self-correcting', 'surface-to-volume ratio'].every(isHyphenCompound))
+check('낱말 사이가 아닌 하이픈 · 하이픈 없는 말은 아니다', !['end up -ing', 'spend time (in) -ing', 'opportunity cost', 'plating', ''].some(isHyphenCompound))
+const wRow = (id, headword, pos, synonyms = [], extra = {}) => ({ id, headword, surface: headword, pos, meaning: `뜻 ${id}`, sentence: `Here is ${headword} again.`, passageNo: 1, derivatives: [], synonyms: synonyms.map((word) => ({ word })), antonyms: [], ...extra })
+const plainAdj = (i) => wRow(`a${i}`, stemOf(200 + i), '형')
+const plainNoun = (i) => wRow(`n${i}`, stemOf(300 + i), '명')
+// 하이픈 낱말을 단어장 맨 앞에 둔다 — 미루지 않으면 II · VI 가 이것부터 집는다
+const coined = [wRow('h1', 'self-correcting', '형'), wRow('h2', 'feast-of-digits', '명'), wRow('h3', 'difficult-to-interpret', '형')]
+const allocHy = allocate([...coined, ...[1, 2, 3, 4, 5, 6, 7, 8].map(plainAdj), ...[1, 2, 3, 4, 5, 6, 7, 8].map(plainNoun)])
+check('PART II 는 하이픈 조어를 미룬다', allocHy.parts.II.length === 5 && !allocHy.parts.II.some((r) => isHyphenCompound(r.headword)), allocHy.parts.II.map((r) => r.headword).join())
+check('PART VI 도 하이픈 조어를 미룬다', allocHy.parts.VI.length === 5 && !allocHy.parts.VI.some((r) => isHyphenCompound(r.headword)), allocHy.parts.VI.map((r) => r.headword).join())
+check('미룬 말은 버려지지 않는다 — PART I 에 쓰인다', coined.every((c) => allocHy.parts.I.some((r) => r.id === c.id)), allocHy.parts.I.map((r) => r.headword).join())
+const scarce = allocate([...coined, ...[1, 2, 3].map(plainAdj)])
+check('다른 말이 모자라면 하이픈 낱말로 채운다 (문항 수가 먼저)', scarce.parts.II.length === 5 && scarce.parts.II.slice(0, 3).every((r) => !isHyphenCompound(r.headword)) && scarce.parts.II.slice(3).every((r) => isHyphenCompound(r.headword)), scarce.parts.II.map((r) => r.headword).join())
+let hySeeds = 0
+for (let seed = 1; seed <= 100; seed += 1) {
+  const a = allocate([...coined, ...[1, 2, 3, 4, 5, 6, 7, 8].map(plainAdj), ...[1, 2, 3, 4, 5, 6, 7, 8].map(plainNoun)], { seed })
+  if ([...a.parts.II, ...a.parts.VI].some((r) => isHyphenCompound(r.headword))) hySeeds += 1
+}
+check('섞어도 II · VI 에 하이픈 조어가 들지 않는다 (100번)', hySeeds === 0, `${hySeeds}번`)
+
+// (2) PART I — 단어장 유의어가 같은 낱말 수로 들어맞는 말은 뒤로
+const syn = (headword, ...words) => rivalSynonyms({ headword, synonyms: words.map((word) => ({ word })) })
+check('낱말 수가 같은 유의어를 센다', syn('dish dirt', 'spread gossip', 'spread rumors') === 2 && syn('factor in', 'account for', 'include') === 1 && syn('mortgage', 'pledge') === 1)
+check('낱말 수가 다르거나 유의어가 없으면 0', syn('capitalize on', 'take advantage of', 'make the most of') === 0 && syn('opportunity cost') === 0 && syn('interlocutor', 'conversation partner') === 0)
+// 앞의 채움 줄들이 III(유의어 1) · V(유의어 2개짜리 5) · VI(어구 아닌 말 5)를 먼저 채워, PART I 후보만 남긴다
+const fillers25 = [
+  ...[1, 2, 3, 4, 5, 6].map((i) => wRow(`v${i}`, stemOf(400 + i), '명', ['alpha', 'beta'])),
+  ...[1, 2, 3, 4, 5].map((i) => wRow(`s${i}`, stemOf(500 + i), '명', ['gamma', 'delta'])),
+]
+const oneRows = [
+  wRow('p1', 'dish dirt', '구', ['spread gossip', 'spread rumors']),
+  wRow('p2', 'capitalize on', '구', ['take advantage of', 'make the most of']),
+  wRow('p3', 'opportunity cost', '구'),
+  wRow('p4', 'factor in', '구', ['account for', 'include']),
+  wRow('p5', 'carry a tune', '구', ['sing in tune', 'hold a tune']),
+  wRow('p6', 'go to show', '구', ['demonstrate', 'prove']),
+  wRow('w1', 'mortgage', '명', ['pledge']),
+  wRow('w2', 'prompting', '명', ['lead', 'drive']),
+  wRow('w3', 'overlord', '명', ['ruler', 'master']),
+  wRow('w4', 'interplay', '명'),
+  wRow('w5', 'interlocutor', '명', ['conversation partner']),
+]
+const allocOne = allocate([...fillers25, ...oneRows])
+const oneIds = allocOne.parts.I.map((r) => r.id).join()
+check('PART I — 어구 넷도 좁혀지는 것부터 (유의어 없음 → 낱말 수 다른 유의어 → 같은 유의어 하나)', oneIds.startsWith('p3,p2,p6,p4'), oneIds)
+check('PART I — 남은 자리도 같은 순서, 낱말 수 같은 유의어가 둘인 말은 맨 뒤', oneIds === 'p3,p2,p6,p4,w4,w5,w1,p1,p5,w2', oneIds)
+const roomy = allocate([...fillers25, ...oneRows, ...[1, 2, 3].map((i) => wRow(`x${i}`, stemOf(600 + i), '명'))])
+check('PART I — 좁혀지는 말이 넉넉하면 유의어가 겹치는 말은 들지 않는다', roomy.parts.I.length === 10 && !roomy.parts.I.some((r) => rivalSynonyms(r) >= 2), roomy.parts.I.map((r) => r.headword).join())
+check('PART I — 모자라면 겹치는 말로도 10문항을 채운다', allocOne.parts.I.length === 10 && allocOne.parts.I.filter((r) => rivalSynonyms(r) >= 2).length === 3)
+
+// (3) PART IV 해설 — 형태 근거
+const ivRows25 = [
+  { id: 'v1', headword: 'suppress', surface: 'suppresses', pos: '동', sentence: 'Blue light suppresses the production of melatonin.', passageNo: 1, passageLabel: 'W1-1' },
+  { id: 'v2', headword: 'gargle', surface: 'gargle', pos: '동', sentence: 'Then, gargle with water to clean your tongue.', passageNo: 1, passageLabel: 'W1-2' },
+  { id: 'v3', headword: 'craft', surface: 'crafted', pos: '동', sentence: 'What seemed like a priority when the agenda was crafted is not the priority now.', passageNo: 1, passageLabel: 'W1-3' },
+]
+const ivParts = { ...plain.parts, IV: ivRows25 }
+const ivPayload = payloadsOf(ivParts).IV
+check('PART IV 재료 — 빈칸 문장 · 정답 · 원형', ivPayload.items.length === 3 && ivPayload.items[0].id === 'v1' && ivPayload.items[0].no === 21 &&
+  ivPayload.items[0].sentence === 'Blue light _______________ the production of melatonin.' && ivPayload.items[0].answer === 'suppresses' && ivPayload.items[0].base === 'suppress', JSON.stringify(ivPayload.items[0]))
+const ivPrompt = buildPartIVFormPrompt(ivPayload)
+check('PART IV 프롬프트 — 문항 · 형태 이름 · 근거의 예', ivPrompt.includes('id=v1') && ivPrompt.includes('정답: suppresses') && VERB_FORM_NAMES.every((n) => ivPrompt.includes(n)) && ivPrompt.includes('조동사 can 뒤') && ivPrompt.includes('"basis"'))
+check('PART IV 프롬프트 — "문맥상" 으로 때우지 말라고 한다', ivPrompt.includes('"문맥상"'))
+const ivGood = { items: [
+  { id: 'v1', form: '3인칭 단수 현재', basis: '주어 Blue light 가 단수' },
+  { id: 'v2', form: '동사원형', basis: '명령문' },
+  { id: 'v3', form: '과거분사', basis: 'be동사 was 뒤 수동태' },
+] }
+check('PART IV 검사 — 형태 이름이 정답 글자와 맞으면 통과', checkPart('IV', ivGood, ivPayload).length === 0, checkPart('IV', ivGood, ivPayload).join(' · '))
+const ivWrong = { items: [{ ...ivGood.items[0], form: '과거형' }, ivGood.items[1], ivGood.items[2]] }
+check('PART IV 검사 — 정답 글자와 어긋난 형태 이름을 짚는다 (suppresses 를 과거형)', checkPart('IV', ivWrong, ivPayload).some((x) => x.includes('21번 suppresses') && x.includes('맞지 않음')))
+check('PART IV 검사 — 빠진 문항 · 빈 근거 · 모르는 이름', checkPart('IV', { items: [{ id: 'v1', form: '3인칭 단수 현재', basis: '' }, { id: 'v2', form: '가정법', basis: 'x' }] }, ivPayload).join(' · ').match(/근거\)가 비었음.*모르는 형태 이름\(가정법\).*23번 crafted — 형태 근거가 없음/) !== null,
+  checkPart('IV', { items: [{ id: 'v1', form: '3인칭 단수 현재', basis: '' }, { id: 'v2', form: '가정법', basis: 'x' }] }, ivPayload).join(' · '))
+check('형태 이름 견주기 — 글자로 가른 형태마다', formNameFits('third', '3인칭 단수 현재') && !formNameFits('third', '현재형') && formNameFits('ed', '과거분사') && formNameFits('ing', '동명사') &&
+  !formNameFits('ing', '과거분사') && formNameFits('base', '현재형') && formNameFits('irregular', '과거형') && formNameFits('irregular', '과거분사'))
+check('형태 근거 한 줄', formNote(ivGood.items[0]) === '3인칭 단수 현재 (주어 Blue light 가 단수)' && formNote({ form: '동명사' }) === '동명사' && formNote({ basis: 'x' }) === '')
+check('문항별 형태 근거', JSON.stringify(partFourNotes(ivGood)) === JSON.stringify({ v1: '3인칭 단수 현재 (주어 Blue light 가 단수)', v2: '동사원형 (명령문)', v3: '과거분사 (be동사 was 뒤 수동태)' }) && Object.keys(partFourNotes(null)).length === 0)
+
+// 정답해설 — 형태 줄
+const { buildPartIV: buildIV25 } = await import('../src/lib/quizBuild.js')
+const ivBuilt = buildIV25(ivRows25)
+const docTextOf = async (gen) => {
+  const doc = buildAnswerDoc({ title: '점검', head: {}, partI: [], partINotes: [], partIV: ivBuilt, partIVTexts: ivBuilt.items.map((it) => it.sentence), gen })
+  return (await mammoth.extractRawText({ buffer: await Packer.toBuffer(doc) })).value.replace(/\s+/g, ' ')
+}
+const withForms = await docTextOf({ byPart: { IV: { result: ivGood } }, choices: {} })
+check('정답해설 — PART IV 에 형태 근거가 실린다', withForms.includes('형태 3인칭 단수 현재 (주어 Blue light 가 단수)') && withForms.includes('형태 과거분사 (be동사 was 뒤 수동태)'), withForms.slice(withForms.indexOf('PART IV'), withForms.indexOf('PART IV') + 160))
+const noForms = await docTextOf({ byPart: {}, choices: {} })
+check('정답해설 — 형태 근거 없이 만든 시험지는 형태 줄이 빠진다 (문항 · 출처는 그대로)', noForms.includes('suppresses (suppress) 문항 Blue light') && !noForms.includes('(suppress) 형태') && noForms.includes('출처 W1-1'), noForms.slice(noForms.indexOf('PART IV'), noForms.indexOf('PART IV') + 110))
+
+// 생성 — 형태 근거는 다른 PART 와 함께, 또는 따로 만든다
+check('AI 를 부르는 PART 에 IV 가 든다', QUIZ_PARTS25().join() === 'I,II,III,IV,V,VI')
+const ivOnly = await withFetch([ivGood], () => generateQuizParts({ parts: ivParts, model: 'm', effort: 'e', only: ['IV'], previous: { byPart: { II: { result: { definitions: [] }, issues: [] } }, payloads: payloadsOf(ivParts) } }))
+check('생성 — 형태 근거만 따로 만들어도 다른 PART 는 그대로', ivOnly.sent.length === 1 && ivOnly.sent[0].part === 'IV' && ivOnly.sent[0].payload.items.length === 3 &&
+  ivOnly.out.byPart.IV.result.items.length === 3 && ivOnly.out.byPart.IV.issues.length === 0 && Boolean(ivOnly.out.byPart.II), ivOnly.out.byPart.IV.issues.join(' · '))
+function QUIZ_PARTS25() {
+  return quizPartsList
+}
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

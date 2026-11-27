@@ -135,6 +135,91 @@ export function uniqueHint(answer, rivals) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 배정에서 뒤로 미루는 표제어 — PART II · VI 의 조어, PART I 의 유의어 겹침 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 하이픈으로 이은 말인지 — feast-of-digits · disciplinarian-in-chief · pay-as-you-drive 같은 조어가 여기 든다.
+ *
+ * 이런 말은 출처 문장 안에서만 뜻이 선다. PART VI 는 새 이야기에 그 말을 넣어야 하고 PART II 는 그 말을 영어로 풀어야 하는데,
+ * 지문 밖에서는 넣을 자리도 풀 뜻도 없다 (실력반 Week 01 검수: PART VI 보기에 feast-of-digits).
+ * 하이픈 낱말은 뜻이 굳은 것(self-evident · close-knit)도 풀이에 낱말 조각이 그대로 드러나 PART II 에 맞지 않는다
+ * (self-correcting — "able to detect its own errors and fix them").
+ *
+ * 조어인지 굳은 말인지는 글자로 가를 수 없어 하이픈 낱말을 모두 본다. 빼는 것이 아니라 미루는 것이라 잃는 것이 없다 —
+ * 다른 PART(I · III · V)에는 그대로 쓰이고, II · VI 도 다른 말이 모자라면 쓴다. 단어장 75개에서 하이픈 표제어는 1% 다.
+ * `end up -ing` 의 -ing 처럼 낱말 사이가 아닌 하이픈은 세지 않는다.
+ */
+export const isHyphenCompound = (headword) => /[A-Za-z]-[A-Za-z]/.test(String(headword || ''))
+
+const wordsIn = (text) => String(text || '').trim().split(/\s+/).filter(Boolean).length
+
+/**
+ * 단어장 유의어 가운데 표제어와 **낱말 수가 같은** 것의 수.
+ *
+ * PART I 은 우리말 뜻(어구는 낱말 수까지)만 보고 영어를 쓴다. 낱말 수가 같은 유의어는 그 자리에 그대로 들어맞아,
+ * 학생이 유의어를 써도 틀렸다고 하기 어렵다 (실력반 Week 01 검수: "험담을 늘어놓다 (2)" → dish dirt · spread gossip).
+ * 0 이면 단어장 안에는 겹칠 말이 없다 — 기회비용(opportunity cost)처럼 뜻이 하나로 좁혀지는 말이다.
+ */
+export function rivalSynonyms(row) {
+  const n = wordsIn(row?.headword)
+  return (row?.synonyms || []).filter((s) => wordsIn(s?.word) === n).length
+}
+
+/* ------------------------------------------------------------------ */
+/* PART IV 해설 — 정답 형태의 이름과 근거                               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * PART IV 정답 형태의 이름. 프롬프트가 이 가운데서 고르게 하고, 받은 뒤 정답 글자와 맞는지 견준다.
+ * 과거형 · 과거분사, 현재분사 · 동명사는 글자가 같아 문장을 읽어야 갈린다 — 그래서 코드(verbForm)가 아니라 AI 가 정한다.
+ */
+export const VERB_FORM_NAMES = ['동사원형', '3인칭 단수 현재', '현재형', '과거형', '과거분사', '현재분사', '동명사']
+
+/**
+ * 글자로 가른 형태(quizAllocate 의 verbForm)마다 맞는 형태 이름. AI 가 적은 이름이 여기서 벗어나면 정답과 어긋난 설명이다
+ * (정답이 depletes 인데 "과거형" 이라고 적는 경우). 불규칙 변화는 글자로 알 수 없어 견주지 않는다.
+ */
+const FORM_NAMES_BY_SHAPE = {
+  base: ['동사원형', '현재형'],
+  third: ['3인칭 단수 현재'],
+  ing: ['현재분사', '동명사'],
+  ed: ['과거형', '과거분사'],
+}
+
+/**
+ * AI 가 적은 형태 이름이 정답 글자와 맞는지.
+ * @param {string} shape verbForm 의 결과 (base · third · ing · ed · irregular)
+ * @param {string} name AI 가 적은 형태 이름
+ */
+export function formNameFits(shape, name) {
+  const allowed = FORM_NAMES_BY_SHAPE[shape]
+  return !allowed || allowed.includes(String(name || '').trim())
+}
+
+/** 정답해설 · 화면에 싣는 형태 근거 한 줄 — `3인칭 단수 현재 (주어 Blue light 가 단수)`. 근거가 없으면 이름만. */
+export function formNote(item) {
+  const form = String(item?.form || '').trim()
+  const basis = String(item?.basis || '').trim()
+  if (!form) return ''
+  return basis ? `${form} (${basis})` : form
+}
+
+/**
+ * PART IV 문항마다 정답해설에 실을 형태 근거 한 줄. { [rowId]: '3인칭 단수 현재 (주어 Blue light 가 단수)' }
+ * 형태 근거 없이 만든 예전 시험지나 실패한 결과면 빈 객체다 — 그때 정답해설에는 형태 줄이 빠진다.
+ * @param {{items?: Array<{id, form, basis}>}} result PART IV 형태 근거 결과 (gen.byPart.IV.result)
+ */
+export function partFourNotes(result) {
+  const notes = {}
+  for (const c of result?.items || []) {
+    const note = formNote(c)
+    if (note) notes[String(c.id)] = note
+  }
+  return notes
+}
+
+/* ------------------------------------------------------------------ */
 /* PART III 파생어 문항 — 어미와 파생 방식                              */
 /* ------------------------------------------------------------------ */
 

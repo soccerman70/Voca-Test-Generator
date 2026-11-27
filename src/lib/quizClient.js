@@ -10,8 +10,11 @@
 
 import { inflectionKey, findInflected, findWholeWord } from './duplicates.js'
 import { apiBase } from './aiClient.js'
-import { countWords, shuffleChoices, buildPartI } from './quizBuild.js'
+import { countWords, shuffleChoices, buildPartI, buildPartIV, blankOut } from './quizBuild.js'
+import { verbForm } from './quizAllocate.js'
 import {
+  VERB_FORM_NAMES,
+  formNameFits,
   isBeyondExamDistractor,
   storyPatternIssues,
   uniqueHint,
@@ -26,9 +29,10 @@ import {
 
 /**
  * AI 를 부르는 PART. I 은 단어장으로 조립되고 AI 는 다른 낱말로 읽힐 여지만 점검한다
- * (Week 03 검수: "다르게" 는 differently 로 쓴다). II · III · V · VI 는 AI 가 만든다.
+ * (Week 03 검수: "다르게" 는 differently 로 쓴다). IV 도 문항은 코드가 조립하고, AI 는 정답 형태의 근거만 적는다
+ * (실력반 Week 01 검수: 정답해설에 "동사원형 (조동사 can 뒤)" 같은 형태 근거). II · III · V · VI 는 AI 가 만든다.
  */
-export const QUIZ_PARTS = ['I', 'II', 'III', 'V', 'VI']
+export const QUIZ_PARTS = ['I', 'II', 'III', 'IV', 'V', 'VI']
 
 async function post(body) {
   // 브라우저는 같은 출처, node 점검 도구는 VOCA_API_BASE (aiClient 와 같은 규칙)
@@ -79,6 +83,16 @@ export function buildPayloads(parts, startNo = 31, meanings = {}) {
       derivative: parts.III.derivative.map((r) => withAvoid({ ...basic(r), derivatives: withPos(r.derivatives) }, withPos(r.derivatives))),
       synonym: parts.III.synonym.map((r) => withAvoid({ ...basic(r), synonyms: words(r.synonyms) }, words(r.synonyms))),
       antonym: parts.III.antonym.map((r) => withAvoid({ ...basic(r), antonyms: words(r.antonyms) }, words(r.antonyms))),
+    },
+    // 형태의 근거는 문항 자신의 문장에 있다 — 화면에서 붙이는 앞뒤 문장과는 상관없어 출처 문장만 보낸다
+    IV: {
+      items: buildPartIV(parts.IV).items.map((it) => ({
+        id: it.rowId,
+        no: it.no,
+        sentence: blankOut(it.sentence, it.answer),
+        answer: it.answer,
+        base: it.base,
+      })),
     },
     V: {
       items: parts.V.map((r) => ({ ...basic(r), synonyms: words(r.synonyms), antonyms: words(r.antonyms) })),
@@ -386,7 +400,28 @@ function checkI(result, payload) {
   return missing.length ? [`점검 결과에 ${missing.map((it) => `${it.no}번`).join(' · ')} 이(가) 없음`] : []
 }
 
-const CHECK = { I: checkI, II: checkII, III: checkIII, V: checkV, VI: checkVI }
+/**
+ * PART IV 형태 근거 — 문항마다 형태 이름과 근거가 있는지, 형태 이름이 정답 글자와 맞는지.
+ * 정답은 지문에 나온 그대로라 코드가 안다. AI 의 설명이 그 정답과 어긋나면(depletes 를 "과거형" 이라 함) 해설이 틀린 것이다.
+ */
+function checkIV(result, payload) {
+  const issues = []
+  const byId = new Map((result?.items || []).map((c) => [String(c.id), c]))
+  for (const it of payload.items) {
+    const c = byId.get(String(it.id))
+    if (!c || !String(c.form || '').trim()) {
+      issues.push(`${it.no}번 ${it.answer} — 형태 근거가 없음`)
+      continue
+    }
+    const form = String(c.form).trim()
+    if (!VERB_FORM_NAMES.includes(form)) issues.push(`${it.no}번 ${it.answer} — 모르는 형태 이름(${form})`)
+    else if (!formNameFits(verbForm(it.answer, it.base), form)) issues.push(`${it.no}번 ${it.answer} — 형태를 "${form}" 이라 했는데 정답 글자와 맞지 않음`)
+    if (!String(c.basis || '').trim()) issues.push(`${it.no}번 ${it.answer} — 왜 그 형태인지(근거)가 비었음`)
+  }
+  return issues
+}
+
+const CHECK = { I: checkI, II: checkII, III: checkIII, IV: checkIV, V: checkV, VI: checkVI }
 
 /**
  * PART I 에서 정답 말고도 학생이 쓸 만한 말이 있는 문항 (PART I 점검 결과 + 지금 문항).

@@ -13,7 +13,7 @@ import {
 } from '../lib/quizClient.js'
 import { downloadTest, downloadAnswers, testHeadParts, wrongReasons } from '../lib/exportDocx.js'
 import { DEFAULT_TITLE } from '../lib/exportXlsx.js'
-import { partThreeAnswers } from '../lib/quizRules.js'
+import { partThreeAnswers, partFourNotes } from '../lib/quizRules.js'
 
 let quizSeq = 0
 
@@ -139,6 +139,8 @@ function QuizBody({ quiz }) {
   )
   // 정답 말고도 학생이 쓸 만한 말이 있는 PART I 문항 (PART I 점검)
   const partINotes = useMemo(() => partOneNotes(gen?.byPart?.I?.result, partI, meanings), [gen, partI, meanings])
+  // PART IV 정답 형태의 근거 (AI 가 적는다) — 문항 아래와 정답해설의 형태 줄에 실린다
+  const formNotes = useMemo(() => partFourNotes(gen?.byPart?.IV?.result), [gen])
   // 다른 문항의 정답이 문항 글에 드러나는 곳 — 앞뒤 문장을 붙일 때마다 다시 본다
   const exposures = useMemo(
     () => answerExposures({ partI, partIV, partIVTexts, gen }),
@@ -402,7 +404,8 @@ function QuizBody({ quiz }) {
           <div style={{ padding: 16 }}>
             <p className="hint" style={{ margin: '0 0 10px' }}>
               단어장에 있는 뜻과 표제어로 그대로 만들어집니다. 어구는 낱말 수를 괄호로 알려줍니다. PART IV 문장에 나오는
-              말은 되도록 넣지 않습니다(답이 보이므로).
+              말은 되도록 넣지 않습니다(답이 보이므로). 뜻이 하나로 좁혀지는 말을 먼저 고릅니다 — 단어장 유의어가 같은
+              낱말 수로 들어맞는 말은 그 유의어도 답이 되므로 뒤로 미룹니다.
             </p>
             <table className="quiz-preview">
               <tbody>
@@ -454,12 +457,15 @@ function QuizBody({ quiz }) {
               </div>
             )}
 
+            <PartFourForms data={gen?.byPart?.IV} hasGen={Boolean(gen)} busy={genBusy} onMake={() => runGenerate(['IV'])} />
+
             {partIV.items.map((it) => (
               <PartFourItem
                 key={it.rowId}
                 item={{ ...it, ...(context[it.rowId] || {}) }}
                 passages={passages}
                 rows={rows}
+                note={formNotes[it.rowId]}
                 warnings={exposures.filter((e) => e.rowId === it.rowId)}
                 onAdjust={adjust}
               />
@@ -477,8 +483,8 @@ function QuizBody({ quiz }) {
         <div className="quiz-body">
           <p className="hint" style={{ margin: 0 }}>
             영영풀이 · 어휘 관계 · 유의어 고르기 · 글 빈칸 문항을 AI 가 만듭니다. 만든 문항은 아래에서 확인하고,
-            마음에 들지 않으면 다시 만들 수 있습니다. PART I 은 우리말 뜻이 다른 낱말로도 읽히는지 함께 점검합니다
-            (결과는 위 PART I 칸).
+            마음에 들지 않으면 다시 만들 수 있습니다. PART I 은 우리말 뜻이 다른 낱말로도 읽히는지 함께 점검하고,
+            PART IV 는 정답이 왜 그 형태인지 근거를 적습니다 (결과는 위 PART I · IV 칸).
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -862,10 +868,49 @@ function PartOneChecks({ data, hasGen, notes, busy, onCheck, onApply }) {
 }
 
 /**
+ * PART IV 형태 근거의 상태 — 정답이 왜 그 형태인지("조동사 can 뒤" · "주어가 단수")를 AI 가 문항마다 적는다.
+ * 문항 자체는 코드가 조립하므로, 근거가 없어도 시험지는 온전하다. 정답해설의 형태 줄만 빠진다.
+ * 근거 없이 만든 예전 시험지나 실패한 경우에는 이 PART 만 따로 돌린다 (PART I 점검과 같은 방식).
+ */
+function PartFourForms({ data, hasGen, busy, onMake }) {
+  if (!hasGen) {
+    return <p className="hint p4-forms">문항을 만들 때 정답이 왜 그 형태인지도 함께 적어 정답해설에 싣습니다.</p>
+  }
+  if (!data || data.error) {
+    return (
+      <p className="hint p4-forms">
+        {data?.error ? `형태 근거를 만들지 못했습니다 — ${data.error} ` : '이 시험지는 형태 근거 없이 만들었습니다 — 정답해설에 형태 줄이 빠집니다. '}
+        <button className="btn sm" onClick={onMake} disabled={busy}>
+          형태 근거 만들기
+        </button>
+      </p>
+    )
+  }
+  if (data.issues?.length) {
+    return (
+      <div className="notice-box p4-forms">
+        <strong>형태 근거 확인 {data.issues.length}건</strong> — {data.issues.join(' · ')}.{' '}
+        <button className="btn sm" onClick={onMake} disabled={busy}>
+          형태 근거 다시 만들기
+        </button>
+      </div>
+    )
+  }
+  return (
+    <p className="hint p4-forms">
+      정답이 왜 그 형태인지 문항마다 적었습니다 — 정답해설의 <strong>형태</strong> 줄에 실립니다.{' '}
+      <button className="btn ghost sm" onClick={onMake} disabled={busy}>
+        다시 만들기
+      </button>
+    </p>
+  )
+}
+
+/**
  * 문항 하나. 앞뒤 문장을 붙이고 뗄 수 있고, 40단어를 넘으면 알려준다.
  * rows 를 함께 넘겨야 표(엑셀)에서 고친 출처 문장이 지문 원문 대신 실린다 — 내려받는 문서(docData)와 같은 값을 쓴다.
  */
-function PartFourItem({ item, passages, rows, warnings = [], onAdjust }) {
+function PartFourItem({ item, passages, rows, note, warnings = [], onAdjust }) {
   const r = renderPartIVItem(item, passages, rows)
   return (
     <div className={`quiz-item${r.overLimit || warnings.length ? ' over' : ''}`}>
@@ -878,6 +923,7 @@ function PartFourItem({ item, passages, rows, warnings = [], onAdjust }) {
       </div>
 
       <p className="qi-text">{r.text}</p>
+      {note && <p className="qi-note">형태 · {note}</p>}
       {warnings.map((w) => (
         <p key={w.text} className="qi-warn">
           {w.text}

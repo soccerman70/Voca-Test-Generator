@@ -13,7 +13,7 @@
 import { inflectionKey, findInflected, findWholeWord } from './duplicates.js'
 import { isPhrase } from './tokenize.js'
 import { hasQuestionBlank } from './passages.js'
-import { answerKinds, forcedSameKind } from './quizRules.js'
+import { answerKinds, forcedSameKind, isHyphenCompound, rivalSynonyms } from './quizRules.js'
 
 /**
  * 그 표제어가 문장에 나오는지 — 굴절형까지(niche · niches), 불규칙형은 지문 형태(surface)로.
@@ -161,6 +161,21 @@ export function allocate(rows, { seed } = {}) {
     return picked
   }
 
+  /**
+   * 조건(fits)에 맞는 말 가운데 선호(tiers)에 드는 것부터 고른다. 앞선 선호로 모자라면 다음 선호로 내려가고,
+   * 끝까지 모자라면 조건만 맞는 말로 채운다 — 선호는 **미루는** 것이지 빼는 것이 아니다. 문항 수가 먼저다.
+   */
+  const takeBy = (fits, tiers, need) => {
+    const picked = []
+    for (const prefer of [...tiers, () => true]) {
+      if (picked.length >= need) break
+      picked.push(...take((r) => fits(r) && prefer(r), need - picked.length))
+    }
+    return picked
+  }
+  // 하이픈으로 이은 조어는 출처 문장 밖에서 뜻이 서지 않는다 — PART II(영영풀이) · VI(이야기)에서 뒤로 미룬다
+  const plainWord = (r) => !isHyphenCompound(r.headword)
+
   const parts = {}
 
   // IV — 동사. 어구는 형태 변형 문항에 맞지 않아 제외한다.
@@ -183,24 +198,34 @@ export function allocate(rows, { seed } = {}) {
   const antonym = take((r) => countOf(r.antonyms) >= 1, 2)
   parts.III = { derivative, synonym, antonym, all: [...derivative, ...synonym, ...antonym] }
 
-  // II — 품사로 답을 추론하지 못하도록 형용사·부사로 통일
-  parts.II = take((r) => r.pos === '형' || r.pos === '부', 5)
+  // II — 품사로 답을 추론하지 못하도록 형용사·부사로 통일. 하이픈 조어는 미룬다 (풀 뜻이 지문 밖에 없다)
+  parts.II = takeBy((r) => r.pos === '형' || r.pos === '부', [plainWord], 5)
 
   // V — 유의어 2개. 반의어 보유는 조건이 아니다 (오답은 밖에서 조달해도 된다)
   parts.V = take((r) => countOf(r.synonyms) >= 2, 5)
 
-  // VI — 보기 낱말을 원형 그대로 넣으므로 어구는 뺀다
-  parts.VI = take((r) => !isPhraseRow(r), 5)
+  // VI — 보기 낱말을 원형 그대로 넣으므로 어구는 뺀다. 하이픈 조어는 미룬다 (새 이야기에 넣을 자리가 없다)
+  parts.VI = takeBy((r) => !isPhraseRow(r), [plainWord], 5)
 
-  // I — 어구를 먼저 담고 남은 자리는 아무 말로나 채운다.
+  // I — 어구를 먼저 담고 남은 자리는 다른 말로 채운다.
   // PART IV 문장에 나오는 말은 뒤로 미룬다 — 학생이 써야 하는 정답이 PART IV 문장에 그대로 보인다
   // (Week 03 검수: PART IV 23 · 24 · 25번에 PART I 정답 value proposition · niche · concept creep).
   // 그런 말을 빼고 10개를 못 채우면 그때 채운다 — 정답 노출 검사(answerExposures)가 짚는다
+  //
+  // 그 안에서는 **뜻이 하나로 좁혀지는 말부터** 쓴다. 우리말 뜻만 보고 쓰는 문항이라 단어장 유의어가 같은 낱말 수로
+  // 들어맞으면 그 유의어도 답이 된다 (실력반 Week 01 검수: "험담을 늘어놓다 (2)" → dish dirt · spread gossip).
+  // 유의어가 없는 말 → 낱말 수가 같은 유의어가 없는 말 → 하나뿐인 말 → 나머지 순으로 고른다.
+  // 뜻까지 겹치는지는 글자로 알 수 없어 낱말 수로만 가른다 — 남은 것은 PART I 점검(AI)이 짚는다
+  //
+  // 하이픈 조어는 그 순서를 한 바퀴 돈 뒤에 온다. II · VI 에서 미룬 조어는 유의어가 없는 경우가 많아, 그대로 두면
+  // "유의어 없는 말 먼저" 에 걸려 시험지마다 PART I 에 든다 (feast-of-digits). 답이 하나이긴 하므로 유의어가 겹치는 말보다는 앞이다
   const ivSentences = parts.IV.map((r) => r.sentence)
   const hidden = (r) => !ivSentences.some((s) => mentions(s, r))
-  const phrases = take((r) => isPhraseRow(r) && hidden(r), 4)
-  const rest = take(hidden, 10 - phrases.length)
-  const fill = take(() => true, 10 - phrases.length - rest.length)
+  const narrow = [(r) => !countOf(r.synonyms), (r) => rivalSynonyms(r) === 0, (r) => rivalSynonyms(r) === 1]
+  const narrowFirst = [...narrow.map((fits) => (r) => plainWord(r) && fits(r)), ...narrow]
+  const phrases = takeBy((r) => isPhraseRow(r) && hidden(r), narrowFirst, 4)
+  const rest = takeBy(hidden, narrowFirst, 10 - phrases.length)
+  const fill = takeBy(() => true, narrowFirst, 10 - phrases.length - rest.length)
   parts.I = [...phrases, ...rest, ...fill]
 
   const got = { ...parts, III: parts.III.all }

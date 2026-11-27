@@ -1224,3 +1224,50 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
 
 참고: 100줄 표를 열 때 브라우저가 `ResizeObserver loop completed with undelivered notifications` 를 한 번 낸다(dev 서버 터미널에 붉게 찍힌다).
 고치기 전 코드도 똑같이 낸다 — 글꼴을 받은 뒤 칸 폭을 다시 재며 나는 알림이고 동작에는 영향이 없다. 이번에는 손대지 않았다.
+
+---
+
+# 실력반 Week 01 검수 — 조어 · PART I 유의어 겹침 · PART IV 형태 근거 (2026-11-27)
+
+검수가 낸 앱 수정 셋.
+1. 하이픈으로 만든 조어처럼 출처 문장에서만 뜻이 서는 표제어는 PART VI(이야기) · PART II(영영풀이) 후보에서 뺀다
+   — 그 시험지 PART VI 보기에 `feast-of-digits`(디지털 정보의 향연)
+2. PART I 후보를 고를 때 단어장 유의어가 같은 뜻으로(특히 같은 단어 수로) 들어맞는 표제어는 뒤로 미루고, 1번 기회비용 · 9번 저당 잡히다처럼
+   뜻이 하나로 좁혀지는 단어를 먼저 쓴다 — 2번 `험담을 늘어놓다 (2)` 는 dish dirt 도 spread gossip 도 된다
+3. PART IV 해설에 형태 근거를 출력한다 — 따로 만든 완성반 해설지에는 `형태: 동사원형 (조동사 can 뒤)` 가 있었다
+
+## 결정 사항
+
+- **1 — 하이픈으로 이은 말은 II · VI 에서 뒤로 미룬다.** 조어인지 굳은 말인지는 글자로 가를 수 없어 하이픈 낱말을 모두 본다.
+  내려받기 폴더 단어장 75개의 하이픈 표제어 55가지를 봤다 — 세 토막 이상 9가지 가운데 조어가 넷(feast-of-digits · pay-as-you-drive ·
+  difficult-to-interpret · disciplinarian-in-chief), 두 토막에도 조어가 있다(axe-throw · fork-grip · feast-famine). 유의어가 있고 없음으로는
+  갈리지 않았다. 미루는 것이라 잃는 것이 없다 — 다른 PART 에는 쓰이고, 모자라면 II · VI 도 쓴다
+- **2 — PART I 은 유의어 없는 말 → 낱말 수가 같은 유의어가 없는 말 → 하나뿐인 말 → 나머지.** 뜻까지 겹치는지는 코드가 알 수 없어
+  검수가 "특히" 라고 한 낱말 수로 가른다. 남은 것은 PART I 점검(AI)이 짚는다
+  - 하이픈 조어는 이 순서를 한 바퀴 돈 뒤에 둔다 — II · VI 에서 미룬 조어는 유의어가 없어 그대로 두면 시험지마다 PART I 에 들었다
+- **3 — 형태 근거는 AI 가 적고 코드가 견준다.** 문항과 정답은 지금처럼 코드가 조립한다. 왜 그 형태인지만 문장을 읽어 적는다.
+  형태 이름은 일곱 가지에서만 고르게 하고, 정답 글자와 어긋나면(depletes 를 과거형) 짚는다. 근거가 실패해도 시험지는 온전하다
+
+## 작업
+
+- [x] `quizRules.js` — `isHyphenCompound` · `rivalSynonyms` · `VERB_FORM_NAMES` · `formNameFits` · `formNote` · `partFourNotes`
+- [x] `quizAllocate.js` — `takeBy`(선호 순서대로, 모자라면 다음 선호로), II · VI · I 에 적용
+- [x] `quizPrompts.js` · `claudeBridge.js` — `buildPartIVFormPrompt`, 라우트 part `IV`
+- [x] `quizClient.js` — `QUIZ_PARTS` 에 IV, 재료(빈칸 문장 · 정답 · 원형), `checkIV`
+- [x] `exportDocx.js` — 정답해설 PART IV 에 형태 줄
+- [x] `QuizPanel.jsx` — 문항 아래 "형태 · …" , 상태 줄과 **형태 근거 만들기** 버튼, PART I 안내 문구
+- [x] 스모크 테스트 [25] 26건 — 조어 미루기 · 모자라면 채우기, PART I 순서, PART IV 재료 · 프롬프트 · 검사 · 정답해설의 형태 줄 · 따로 만들기
+- [x] 실제 단어장 53개 × 200번 배정으로 고치기 전후를 잼
+      - 하이픈 표제어: PART II 5.0% → 0% · PART VI 3.2% → 0%
+      - PART I: 낱말 수가 같은 유의어가 둘 이상인 문항 54.2% → 0.1%, 유의어 없는 문항 9.5% → 40.6%
+      - 부족 PART 0번 그대로
+      - PART I 에 한 번이라도 나온 표제어는 단어장마다 87개 → 25개 — 좁혀지는 말이 정해져 있어 PART I 은 시험지를 다시 뽑아도 비슷해진다
+- [x] 검수받은 단어장(실력반 Week 01)으로 — II · VI 에 하이픈 낱말 없음, PART I 에 opportunity cost · capitalize on · on a whim 이 들고
+      dish dirt · carry a tune 은 들지 않음
+- [x] 실제 AI (Opus 5.5 · medium, 배정 둘) — 5초씩, 검사에 걸린 것 없음. "과거분사 (be동사 was 뒤 수동태)" ·
+      "3인칭 단수 현재 (주어 information 이 단수, travels 와 병렬)" · "현재형 (주어 Televisions ... lightbulbs 가 복수)"
+- [x] 화면 구동 (headless Chrome, AI 응답은 가짜로) 17건 — 여섯 PART 를 부름, 문항 아래 형태 줄, 예전 시험지에서 IV 만 따로,
+      IV 만 실패해도 나머지는 만들어짐, 어긋난 형태 이름을 짚고 다시 만들기. 화면을 찍어 눈으로 봄
+- [x] lint · 빌드 · 스모크 테스트 통과
+- [x] README · quiz-spec
+- [ ] 하이픈이 없는 "출처 문장에서만 뜻이 서는 말" 은 글자로 못 가른다 — 필요하면 단어장 생성 때 AI 가 표시하게 한다

@@ -22,7 +22,7 @@ import {
   LineRuleType,
 } from 'docx'
 import { DEFAULT_TITLE } from './exportXlsx.js'
-import { partThreeAnswers } from './quizRules.js'
+import { partThreeAnswers, partFourNotes } from './quizRules.js'
 
 /** 제목용 — 시험지 상단 타이틀과 대제목 */
 const F_TITLE = { ascii: 'Noto Serif KR', eastAsia: 'Noto Serif KR', hAnsi: 'Noto Serif KR' }
@@ -592,11 +592,13 @@ export function buildAnswerDoc(data) {
     })
   }
 
-  // PART IV
+  // PART IV — 형태 줄은 왜 그 형태인지의 근거다 (AI 가 적는다). 근거 없이 만든 예전 시험지는 줄이 빠진다
   children.push(partHead('IV', '동사 형태 변형'))
+  const formNotes = partFourNotes(gen?.byPart?.IV?.result)
   partIV.items.forEach((it, i) => {
     children.push(
       ...card(it.no, `${it.answer} (${it.base})`, [
+        ['형태', formNotes[it.rowId]],
         ['문항', partIVTexts[i]],
         ['출처', String(it.passageLabel ?? it.passageNo)],
       ])

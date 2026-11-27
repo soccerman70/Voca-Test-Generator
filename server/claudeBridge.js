@@ -15,6 +15,7 @@ import {
   buildPartICheckPrompt,
   buildPartIIPrompt,
   buildPartIIIPrompt,
+  buildPartIVFormPrompt,
   buildPartVPrompt,
   buildPartVCheckPrompt,
   buildPartVIPrompt,
@@ -226,8 +227,9 @@ const routes = {
   },
 
   /**
-   * 시험지 한 PART 생성. II·III·V·VI 는 AI 가 만들고, I 은 다른 낱말로 읽힐 여지만 점검한다.
-   * PART 마다 따로 부르는 것은 다섯을 동시에 돌리기 위해서다.
+   * 시험지 한 PART 생성. II·III·V·VI 는 AI 가 만들고, I 은 다른 낱말로 읽힐 여지만 점검하고,
+   * IV 는 코드가 조립한 문항에 정답 형태의 근거만 적는다.
+   * PART 마다 따로 부르는 것은 여섯을 동시에 돌리기 위해서다.
    */
   async quiz(body) {
     const { part, payload, model, effort } = body
@@ -235,6 +237,7 @@ const routes = {
       I: buildPartICheckPrompt,
       II: buildPartIIPrompt,
       III: buildPartIIIPrompt,
+      IV: buildPartIVFormPrompt,
       V: buildPartVPrompt,
       // 만든 PART V 를 정답 없이 다시 풀려 복수 정답을 점검한다
       VCHECK: buildPartVCheckPrompt,
