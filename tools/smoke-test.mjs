@@ -1826,5 +1826,40 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (6) 지문이 하나뿐이어도 시험지는 만들어진다`, SEEDS.slice(0, 50).every((seed) => allocate(single, { seed }).ok))
 }
 
+// (7) PART VI — 정답 다섯의 품사가 하나뿐인 것이 없게 (모두 같은 품사이거나 3 + 2)
+const posCounts = (rows) => Object.values(rows.reduce((m, r) => ({ ...m, [r.pos]: (m[r.pos] || 0) + 1 }), {})).sort((a, b) => b - a).join('+')
+const lonePos = (rows) => posCounts(rows).split('+').includes('1')
+for (const { n, book } of BOOKS) {
+  const shapes = new Map()
+  let lone = 0
+  let bad = 0
+  let over = 0
+  for (const seed of SEEDS) {
+    const a = allocate(book, { seed })
+    if (a.parts.VI.length !== 5 || a.parts.VI.some((r) => r.pos === '구') || !a.ok) bad += 1
+    if (lonePos(a.parts.VI)) lone += 1
+    if (overCap(book, a).length) over += 1
+    shapes.set(posCounts(a.parts.VI), (shapes.get(posCounts(a.parts.VI)) || 0) + 1)
+  }
+  check(`${n}줄 (7) PART VI 정답에 품사가 하나뿐인 말이 없다 (200번 배정)`, lone === 0 && bad === 0, `하나뿐 ${lone}번 · 품사 구성 ${[...shapes].map(([k, v]) => `${k} ${v}번`).join(' · ')}`)
+  check(`${n}줄 (7) 품사를 맞춰도 지문 상한은 그대로 지킨다`, over === 0, `넘긴 시험지 ${over}`)
+  const seen7 = new Set(SEEDS.flatMap((seed) => allocate(book, { seed }).parts.VI.map((r) => r.pos)))
+  check(`${n}줄 (7) 한 품사로 쏠리지 않는다 — 여러 품사가 돌아가며 나온다`, seen7.size >= 3, [...seen7].join(' · '))
+}
+// 후보가 모자라면 품사 규칙을 미룬다. 앞 PART 가 가져가지 않는 말만 둔다 (동사 · 형용사 · 부사 · 관계어 없음)
+const viRow = (id, pos, headword = stemOf(640 + id)) => ({ id: `vi${id}`, headword, surface: headword, pos, meaning: `뜻 ${id}`, sentence: `Here is ${headword} again.`, passageNo: id, derivatives: [], synonyms: [], antonyms: [] })
+const oddPos = allocate([viRow(1, '명'), viRow(2, '명'), viRow(3, '전'), viRow(4, '접'), viRow(5, '대')])
+check('(7) 짝을 맞출 수 없으면(명 2 · 전 · 접 · 대) 미루고 다섯을 채운다', oddPos.parts.VI.length === 5 && lonePos(oddPos.parts.VI), posCounts(oddPos.parts.VI))
+const allNoun = allocate([1, 2, 3, 4, 5, 6].map((i) => viRow(i, '명')))
+check('(7) 다섯이 모두 같은 품사여도 된다', allNoun.parts.VI.length === 5 && posCounts(allNoun.parts.VI) === '5')
+// 명 3 · 전 2 가 되려면 넷째 명사를 건너뛰어야 한다 — 앞에서부터 다섯을 집으면 명 4 · 전 1 이다
+const skipOne = allocate([viRow(1, '명'), viRow(2, '명'), viRow(3, '명'), viRow(4, '명'), viRow(5, '전'), viRow(6, '전')])
+check('(7) 앞에서부터 집으면 하나가 남는 품사 — 건너뛰어 3 + 2 로 맞춘다', posCounts(skipOne.parts.VI) === '3+2' && skipOne.parts.VI.map((r) => r.id).join() === 'vi1,vi2,vi3,vi5,vi6', skipOne.parts.VI.map((r) => r.id).join())
+// 하이픈 조어는 그대로 미룬다 — 조어 없이 짝이 맞으면 조어를 쓰지 않는다
+const withCoined = allocate([viRow(1, '명', 'feast-of-digits'), viRow(2, '명'), viRow(3, '명'), viRow(4, '명'), viRow(5, '전'), viRow(6, '전')])
+check('(7) 하이픈 조어 없이 짝이 맞으면 조어는 쓰지 않는다', !withCoined.parts.VI.some((r) => r.headword.includes('-')) && posCounts(withCoined.parts.VI) === '3+2', withCoined.parts.VI.map((r) => r.headword).join())
+const noPos = allocate([1, 2, 3, 4, 5].map((i) => viRow(i, '')))
+check('(7) 품사 칸이 빈 단어장은 품사 규칙을 건너뛰고 채운다', noPos.parts.VI.length === 5)
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

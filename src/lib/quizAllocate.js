@@ -249,6 +249,82 @@ export function allocate(rows, { seed } = {}) {
   // 하이픈으로 이은 조어는 출처 문장 밖에서 뜻이 서지 않는다 — PART II(영영풀이) · VI(이야기)에서 뒤로 미룬다
   const plainWord = (r) => !isHyphenCompound(r.headword)
 
+  /**
+   * 다섯을 고르되 **품사가 하나뿐인 말이 없게** 한다 — 다섯이 모두 같은 품사이거나 3 + 2 다 (PART VI).
+   * 보기 다섯 가운데 동사가 하나뿐이면 동사 자리 빈칸은 뜻을 몰라도 그 말이다.
+   *
+   * 조합(품사 하나 × 5, 품사 둘 × 3 + 2)마다 그 품사의 말을 앞에서부터 집어, 가장 앞쪽 말들로 된 조합을 쓴다.
+   * 후보 순서가 섞은 순서라 시험지마다 달라진다. 찾는 순서는 지문 상한 안에서 선호에 드는 말 → 상한 안의 모든 말 →
+   * 상한을 풀고 같은 순서다. 어디서도 못 찾으면 null — 부르는 쪽이 품사 규칙을 미루고 지금처럼 채운다.
+   * 품사 칸이 빈 줄은 여기서 쓰지 않는다 (무슨 품사인지 몰라 짝을 맞출 수 없다).
+   */
+  const takeNoLonePos = (fits, tiers) => {
+    const seen = new Set()
+    const ordered = []
+    ;[...tiers, () => true].forEach((prefer, tier) => {
+      for (const row of pool) {
+        if (!row.pos || !fits(row) || !prefer(row)) continue
+        const key = inflectionKey(row.headword)
+        if (!key || ledger.has(key) || seen.has(key)) continue
+        seen.add(key)
+        ordered.push({ row, tier, rank: ordered.length })
+      }
+    })
+
+    const bestOf = (items, capped) => {
+      const byPos = new Map()
+      for (const item of items) {
+        if (!byPos.has(item.row.pos)) byPos.set(item.row.pos, [])
+        byPos.get(item.row.pos).push(item)
+      }
+      // 그 품사에서 앞에서부터 count 개. 지문 상한을 지켜야 하면 이 조합이 이미 집은 것까지 세어 넘기는 줄을 건너뛴다
+      const headOf = (pos, count, drawn) => {
+        const out = []
+        for (const item of byPos.get(pos)) {
+          if (out.length === count) break
+          const passage = passageKey(item.row)
+          if (capped && passage) {
+            if ((drawn.get(passage) || 0) >= passageCap(headwordsIn.get(passage))) continue
+            drawn.set(passage, (drawn.get(passage) || 0) + 1)
+          }
+          out.push(item)
+        }
+        return out.length === count ? out : null
+      }
+      let best = null
+      const consider = (shape) => {
+        const drawn = new Map(drawnFrom)
+        const chosen = []
+        for (const [pos, count] of shape) {
+          const got = headOf(pos, count, drawn)
+          if (!got) return
+          chosen.push(...got)
+        }
+        const score = chosen.reduce((sum, c) => sum + c.rank, 0)
+        if (!best || score < best.score) best = { score, chosen }
+      }
+      const kinds = [...byPos.keys()]
+      for (const p of kinds) {
+        consider([[p, 5]])
+        for (const q of kinds) if (q !== p) consider([[p, 3], [q, 2]])
+      }
+      return best ? best.chosen.sort((a, b) => a.rank - b.rank).map((c) => c.row) : null
+    }
+
+    for (const capped of [true, false]) {
+      for (let tier = 0; tier <= tiers.length; tier += 1) {
+        const chosen = bestOf(ordered.filter((o) => o.tier <= tier), capped)
+        if (!chosen) continue
+        for (const row of chosen) {
+          ledger.add(inflectionKey(row.headword))
+          countDraw(row)
+        }
+        return chosen
+      }
+    }
+    return null
+  }
+
   const parts = {}
 
   // IV — 동사. 어구는 형태 변형 문항에 맞지 않아 제외한다.
@@ -284,8 +360,11 @@ export function allocate(rows, { seed } = {}) {
   // V — 유의어 2개. 반의어 보유는 조건이 아니다 (오답은 밖에서 조달해도 된다)
   parts.V = takeBy((r) => countOf(r.synonyms) >= 2, [], 5)
 
-  // VI — 보기 낱말을 원형 그대로 넣으므로 어구는 뺀다. 하이픈 조어는 미룬다 (새 이야기에 넣을 자리가 없다)
-  parts.VI = takeBy((r) => !isPhraseRow(r), [plainWord], 5)
+  // VI — 보기 낱말을 원형 그대로 넣으므로 어구는 뺀다. 하이픈 조어는 미룬다 (새 이야기에 넣을 자리가 없다).
+  // 정답 다섯은 품사가 하나뿐인 말이 없게 고른다 — 그런 말이 있으면 그 빈칸은 품사만으로 풀린다.
+  // 그렇게 고를 후보가 모자라면 품사 규칙을 미루고 채운다 (문항 수가 먼저다)
+  const storyWord = (r) => !isPhraseRow(r)
+  parts.VI = takeNoLonePos(storyWord, [plainWord]) || takeBy(storyWord, [plainWord], 5)
 
   // I — 어구를 먼저 담고 남은 자리는 다른 말로 채운다.
   // PART IV 문장에 나오는 말은 뒤로 미룬다 — 학생이 써야 하는 정답이 PART IV 문장에 그대로 보인다
