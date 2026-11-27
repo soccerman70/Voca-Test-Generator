@@ -8,7 +8,7 @@ import { splitPassages, splitSentences, sentenceAt } from '../src/lib/passages.j
 import { tokenize, surfaceOf, locateSurface } from '../src/lib/tokenize.js'
 import { guessPos, guessLevel, summarize } from '../src/lib/posLite.js'
 import { parseGoogleLink, fileNameFrom, fileNameFor } from '../server/googleLink.js'
-import { allocate, verbForm } from '../src/lib/quizAllocate.js'
+import { allocate, allocateShuffled, verbForm } from '../src/lib/quizAllocate.js'
 
 let failures = 0
 const check = (label, cond, detail = '') => {
@@ -450,6 +450,19 @@ for (const seed of [11, 22, 33]) {
   check(`시드 ${seed} — PART IV 형태가 모두 다름`,
     new Set(a.parts.IV.map((r) => verbForm(r.surface, r.headword))).size === 5,
     a.parts.IV.map((r) => verbForm(r.surface, r.headword)).join(','))
+}
+
+// 시험지는 언제나 섞은 뒤 뽑는다 (allocateShuffled). 섞지 않으면 문항이 단어장 앞쪽에서만 나온다
+const backHalf = (a) => picked(a).filter((r) => Number(r.id.slice(1)) >= quizRows.length / 2).length
+check('섞지 않으면 35문항이 모두 단어장 앞 절반에서 나온다', backHalf(plain) === 0, `뒤 절반 ${backHalf(plain)}개`)
+const drawn = allocateShuffled(quizRows)
+check('allocateShuffled — 시드를 뽑아 돌려준다', Number.isInteger(drawn.seed) && drawn.seed >= 0 && drawn.seed < 2 ** 31, String(drawn.seed))
+check('allocateShuffled — 그 시드로 같은 배정이 다시 나온다', idsOf(drawn) === idsOf(allocate(quizRows, { seed: drawn.seed })))
+check('allocateShuffled — 모든 PART 를 채움', drawn.ok, JSON.stringify(drawn.shortages))
+for (const r of [0, 0.25, 0.5, 0.75, 0.9999999]) {
+  const a = allocateShuffled(quizRows, () => r)
+  check(`allocateShuffled — 난수 ${r} 에도 섞는다 (단어장 뒤 절반에서도 뽑음)`,
+    idsOf(a) !== idsOf(plain) && backHalf(a) >= 8, `시드 ${a.seed} · 뒤 절반 ${backHalf(a)}개`)
 }
 
 /* 12. 바뀐 표제어만 생성 ------------------------------------------------ */
@@ -1075,6 +1088,324 @@ check('발문 뒤에 지문이 오는 문서는 그대로 "1." 로 나눈다', h
 
 check('밑줄 표시 (a) 는 걷고 대문자 (A) 는 둔다', stripMarks('people are no longer (a) aware of it.') === 'people are no longer aware of it.' && stripMarks('(A) conversation') === '(A) conversation')
 check('[P2] 단락 이름표', stripParagraphLabel('[P2] Social dilemmas occur.') === 'Social dilemmas occur.')
+
+/* 22. PART V 선지 자리 · 문항 순서 ---------------------------------- */
+console.log('\n[22] PART V — 선지 자리와 문항 순서는 코드가 다시 놓는다')
+const { arrangePartV, generateQuizParts } = await import('../src/lib/quizClient.js')
+// AI 가 매주 내던 틀 그대로 (완성반 Week 2: ①③⑤ · ②⑤ · ①③⑤ · ②⑤ · ④). 낱말에 문항 · 원래 자리 · 정답 여부를 적어 둔다
+const AI_PATTERN = [[1, 3, 5], [2, 5], [1, 3, 5], [2, 5], [4]]
+const aiPartV = () => ({
+  items: AI_PATTERN.map((answers, q) => {
+    const isAnswer = (k) => answers.includes(k + 1)
+    const nearAt = [0, 1, 2, 3, 4].find((k) => !isAnswer(k))
+    return {
+      id: `v${q}`,
+      sentence: `Sentence ${q} ${'word '.repeat(24)}_______________ here.`,
+      choices: [0, 1, 2, 3, 4].map((k) => `q${q}c${k}${isAnswer(k) ? 'A' : 'x'}`),
+      answers,
+      roles: [0, 1, 2, 3, 4].map((k) => (isAnswer(k) ? '정답' : k === nearAt ? '근접' : '버림')),
+      reasons: [0, 1, 2, 3, 4].map((k) => (isAnswer(k) ? '' : `이유 q${q}c${k}`)),
+      hard: q === 0,
+      clues: ['x', 'y'],
+    }
+  }),
+})
+const rng = (seed) => {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let x = a
+    x = Math.imul(x ^ (x >>> 15), x | 1)
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+}
+/** 선지 · 정답 · 역할 · 이유가 한 묶음으로 옮겨졌는지 — 낱말에 적어 둔 것과 견준다 */
+const intact = (it) =>
+  it.choices.every((c, k) => {
+    const answer = c.endsWith('A')
+    return (
+      it.answers.includes(k + 1) === answer &&
+      (it.roles[k] === '정답') === answer &&
+      it.reasons[k] === (answer ? '' : `이유 ${c.slice(0, -1)}`)
+    )
+  })
+const comboOf = (it) => it.answers.map((n) => '①②③④⑤'[n - 1]).join('')
+
+const RUNS = 300
+const posCount = [0, 0, 0, 0, 0]
+const firstCount = { 1: 0, 2: 0, 3: 0 }
+const firstCombo = new Set()
+let allIntact = true, allKept = true, sorted = true, neverStuck = true, noSameCombo = true, moved = 0, reordered = 0
+for (let s = 1; s <= RUNS; s += 1) {
+  const before = aiPartV()
+  const out = arrangePartV(aiPartV(), rng(s)).items
+  if (!out.every(intact)) allIntact = false
+  if (out.map((it) => it.id).sort().join() !== before.items.map((it) => it.id).sort().join() || out.some((it) => it.choices.length !== 5)) allKept = false
+  if (out.some((it) => it.answers.join() !== [...it.answers].sort((a, b) => a - b).join())) sorted = false
+  const per = [0, 0, 0, 0, 0]
+  for (const it of out) for (const n of it.answers) per[n - 1] += 1
+  per.forEach((c, k) => { posCount[k] += c })
+  if (per.some((c) => c === 0 || c === out.length)) neverStuck = false
+  if (new Set(out.map(comboOf)).size !== out.length) noSameCombo = false
+  if (out.map(comboOf).join(' ') !== before.items.map(comboOf).join(' ')) moved += 1
+  if (out.map((it) => it.id).join() !== before.items.map((it) => it.id).join()) reordered += 1
+  firstCount[out[0].answers.length] += 1
+  firstCombo.add(comboOf(out[0]))
+}
+const share = posCount.map((c) => Math.round((c / (RUNS * 5)) * 100))
+check('선지를 옮겨도 정답 번호 · roles · reasons 가 선지를 따라간다', allIntact)
+check('문항 5개 · 선지 5개가 그대로 있다', allKept)
+check('정답 번호는 작은 것부터', sorted)
+check('AI 가 낸 자리 그대로 남는 일이 없다', moved === RUNS, `${moved}/${RUNS}`)
+check('한 자리가 다섯 문항 내내 정답이거나 내내 오답인 일이 없다', neverStuck)
+check('정답 조합이 같은 문항이 없다 (①③⑤ · ①③⑤)', noSameCombo)
+// 한 번에 정답 11개를 다섯 자리에 놓으므로 한 자리는 3개다. 그 남는 하나가 늘 같은 자리에 가면 안 된다
+check('자리별 정답 비율이 고르다 (① ~ ⑤ 모두 42~46%, 고르면 44%)', share.every((p) => p >= 42 && p <= 46), share.map((p, k) => `${'①②③④⑤'[k]} ${p}%`).join(' '))
+check('문항 순서도 섞인다 — 첫 문항이 늘 정답 3개가 아니다', reordered > RUNS * 0.9 && [1, 2, 3].every((n) => firstCount[n] > RUNS * 0.1), `정답 1개 ${firstCount[1]} · 2개 ${firstCount[2]} · 3개 ${firstCount[3]}`)
+check('첫 문항의 정답 조합이 여러 가지다', firstCombo.size >= 10, `${firstCombo.size}가지`)
+check('다시 놓은 뒤에도 PART V 검사에 걸리지 않는다', checkPart('V', arrangePartV(aiPartV(), rng(5))).filter((x) => !x.includes('단어 문장')).length === 0, checkPart('V', arrangePartV(aiPartV(), rng(5))).join(' · '))
+
+// 정답 번호가 선지 밖을 가리키는 문항은 손대지 않는다 (검사가 짚는다). 나머지는 섞는다
+const broken = aiPartV()
+broken.items[1] = { ...broken.items[1], answers: [2, 7] }
+broken.items[3] = { ...broken.items[3], choices: undefined }
+const brokenOut = arrangePartV(broken, rng(9)).items
+check('고장 난 문항은 그대로 두고 나머지만 다시 놓는다',
+  brokenOut.find((it) => it.id === 'v1').choices.join() === aiPartV().items[1].choices.join() &&
+    brokenOut.find((it) => it.id === 'v3').choices === undefined &&
+    brokenOut.filter((it) => !['v1', 'v3'].includes(it.id)).every(intact))
+check('문항이 없으면 그대로 돌려준다', arrangePartV({ items: [] }).items.length === 0 && arrangePartV(null) === null)
+
+// 생성 흐름 — 다시 놓은 뒤에 복수 정답 점검을 부른다. 점검이 받는 선지 순서가 시험지에 실리는 순서와 같아야 한다
+const realFetch = globalThis.fetch
+let sentToCheck = null
+globalThis.fetch = async (_url, init) => {
+  const body = JSON.parse(init.body)
+  let result = {}
+  if (body.part === 'V') result = aiPartV()
+  if (body.part === 'VCHECK') {
+    sentToCheck = body.payload.items
+    // 정답을 모르는 채 푼 것처럼 — 받은 선지 가운데 정답 낱말의 번호를 그대로 돌려준다
+    result = { items: sentToCheck.map((it) => ({ id: it.id, fits: it.choices.map((c, k) => (c.endsWith('A') ? k + 1 : 0)).filter(Boolean), doubtful: [] })) }
+  }
+  return { ok: true, status: 200, json: async () => ({ result, usage: null, durationMs: 1 }) }
+}
+let made
+try {
+  made = await generateQuizParts({ parts: plain.parts, model: 'm', effort: 'e', only: ['V'] })
+} finally {
+  globalThis.fetch = realFetch
+}
+const madeV = made.byPart.V
+check('생성 — PART V 결과가 다시 놓여 저장된다', madeV.result.items.every(intact) && madeV.result.items.map(comboOf).join(' ') !== aiPartV().items.map(comboOf).join(' '), madeV.result.items.map(comboOf).join(' '))
+check('생성 — 복수 정답 점검이 다시 놓은 순서를 받는다',
+  sentToCheck?.length === 5 && sentToCheck.every((s, i) => s.id === madeV.result.items[i].id && s.choices.join() === madeV.result.items[i].choices.join()))
+check('생성 — 점검 결과가 정답과 맞아 걸리는 것이 없다', !madeV.issues.some((x) => /답으로 읽힘|고르지 않음|확신하지 못함|어긋남/.test(x)), madeV.issues.join(' · '))
+
+/* 23. 지문 + 단어장 → 바로 시험지 ------------------------------- */
+console.log('\n[23] 지문을 넣고 단어장을 불러오면 — 넣어 둔 지문에 이어 바로 시험지로')
+const { linkRowsToPassages } = await import('../src/lib/importXlsx.js')
+const { buildPartIV: buildIV } = await import('../src/lib/quizBuild.js')
+// 넣어 둔 지문 둘 — 단어장의 지문(p1)은 둘째 자리(번호 2)에 있다. 파일 번호와 지금 번호가 다를 수 있다
+const entered = [
+  { id: 'f1-1', no: 1, label: 'SR-1', english: passages[1].english, korean: '' },
+  { id: 'f1-2', no: 2, label: 'SR-2', english: p1.english, korean: '' },
+]
+// 검수를 거친 단어장 — 숨김 시트가 없어 지문 번호를 모르고(출처 칸은 글자), 지문도 없다
+const reviewed = editRows.map((r) => ({ ...r, passageNo: undefined, passageLabel: 'SR12' }))
+const linkedAll = linkRowsToPassages(reviewed, entered)
+check('출처 문장이 있는 지문에 잇는다', linkedAll.linked === 4 && linkedAll.rows.every((r) => r.passageNo === 2), JSON.stringify(linkedAll.rows.map((r) => r.passageNo)))
+check('보이는 출처 이름은 단어장 것 그대로', linkedAll.rows.every((r) => r.passageLabel === 'SR12'))
+check('받은 줄은 건드리지 않는다', reviewed.every((r) => r.passageNo === undefined) && linkedAll.rows[0] !== reviewed[0])
+check('출처 칸이 비었으면 지문 이름을 쓴다', linkRowsToPassages([{ ...reviewed[0], passageLabel: '' }], entered).rows[0].passageLabel === 'SR-2')
+
+// 숫자 출처("1")는 파일을 만들 때의 번호다. 지금 지문 번호와 달라도 문장이 있는 지문을 따른다
+const relinked = linkRowsToPassages([{ ...reviewed[0], passageNo: 1, passageLabel: '1' }], entered).rows[0]
+check('옛 번호가 아니라 문장이 있는 지문을 따른다', relinked.passageNo === 2 && relinked.passageLabel === '1', JSON.stringify([relinked.passageNo, relinked.passageLabel]))
+
+// 검수에서 출처 문장의 낱말 하나를 고친 줄 — 가장 닮은 문장이 있는 지문에 잇는다
+const fixedWord = sents[2].replace(/\b(\w{5,})\b/, 'CHANGED')
+const nearLinked = linkRowsToPassages([{ ...reviewed[2], sentence: fixedWord }], entered)
+check('출처 문장을 고친 줄도 닮은 문장으로 잇는다', fixedWord !== sents[2] && nearLinked.linked === 1 && nearLinked.rows[0].passageNo === 2, fixedWord.slice(0, 50))
+
+const stray = linkRowsToPassages([...reviewed, { id: 'x', headword: 'stray', surface: 'stray', sentence: 'This sentence was never part of any passage at all.', passageNo: 1, passageLabel: '1' }], entered)
+check('지문에 없는 문장의 줄은 잇지 않고 알린다', stray.linked === 4 && stray.unlinked.join() === 'stray' && stray.rows[4].passageNo === undefined, JSON.stringify(stray.unlinked))
+check('출처 문장이 빈 줄도 잇지 않는다', linkRowsToPassages([{ id: 'e', headword: 'empty', sentence: '' }], entered).unlinked.join() === 'empty')
+
+// 같은 문장이 두 지문에 있으면 출처 칸이 가리키는 쪽
+const twin = [
+  { id: 'a', no: 1, label: 'A-1', english: p1.english },
+  { id: 'b', no: 2, label: 'B-1', english: p1.english },
+]
+check('같은 문장이 두 지문에 있으면 출처 칸의 지문', linkRowsToPassages([{ ...reviewed[0], passageLabel: 'B-1' }], twin).rows[0].passageNo === 2 &&
+  linkRowsToPassages([{ ...reviewed[0], passageLabel: '없는 이름' }], twin).rows[0].passageNo === 1)
+check('지문이 없으면 하나도 잇지 않는다', linkRowsToPassages(reviewed, []).linked === 0)
+
+// 이은 줄로 PART IV 가 앞뒤 문장을 붙인다 — 지문 없이 불러오면 출처 문장 하나뿐이다
+const ivRow = linkedAll.rows[2] // occur — 지문 셋째 문장
+const ivItem23 = { ...buildIV([ivRow]).items[0], before: 1, after: 0 }
+const withCtx = renderIV(ivItem23, entered, linkedAll.rows)
+const noCtx = renderIV({ ...buildIV([reviewed[2]]).items[0], before: 1, after: 0 }, entered, reviewed)
+check('이은 줄은 PART IV 에 앞 문장이 붙는다', withCtx.text.startsWith(sents[1].slice(0, 30)) && withCtx.text.includes('_______________') && !withCtx.atStart, withCtx.text.slice(0, 60))
+check('잇지 않은 줄은 출처 문장 하나뿐', noCtx.atStart && noCtx.atEnd && !noCtx.text.startsWith(sents[1].slice(0, 30)))
+
+// store — 지문 · 파일 목록은 남기고 표만 받아 ④ 로
+st().reset()
+st().dismissPrevWork()
+const files23 = [{ key: 'f1', name: 'SR12.docx', text: 'x', tag: 'SR12', count: 2 }]
+st().loadPassages({ passages: entered, sourceFiles: files23 })
+st().loadWordbook({ rows: linkedAll.rows, docTitle: 'SR12', keepPassages: true })
+check('넣어 둔 지문 · 파일 목록이 남는다', st().passages.length === 2 && st().passages[1].id === 'f1-2' && st().sourceFiles.length === 1)
+check('표를 받아 ④ 시험지로 간다', st().step === 'quiz' && st().rows.length === 4 && Boolean(st().confirmedAt) && st().quizzes.length === 0)
+check('밀려난 작업이 없으면 보관 띠를 띄우지 않는다', st().prevWork === null)
+check('제목이 비어 있었으면 파일 제목', st().docTitle === 'SR12')
+
+st().setStep('input')
+st().setDocTitle('겨울학기 SR12 단어시험')
+st().toggleRange({ passageId: 'f1-2', from: 0, to: 0, start: 0, end: 4, surface: p1.english.slice(0, 4) })
+st().loadWordbook({ rows: linkedAll.rows, docTitle: 'SR12', keepPassages: true })
+check('적어 둔 제목이 있으면 그 제목을 둔다', st().docTitle === '겨울학기 SR12 단어시험', st().docTitle)
+check('고른 표제어 · 표가 밀려나면 보관한다', st().prevWork?.counts.rows === 4 && st().prevWork.counts.selections === 1 && st().selections.length === 0, JSON.stringify(st().prevWork?.counts))
+
+// 지문이 든 파일은 예전처럼 파일의 지문으로 통째로 바꾼다
+st().loadWordbook({ rows: sampleRows, passages: samplePassages, docTitle: '다른 작업' })
+check('지문이 든 파일은 파일의 지문으로 바꾼다', st().passages.length === 1 && st().passages[0].id === 'p1' && st().sourceFiles.length === 0 && st().docTitle === '다른 작업')
+st().reset()
+st().dismissPrevWork()
+
+/* 24. PART III 파생어 가드레일 ---------------------------------- */
+console.log('\n[24] PART III 파생어 가드레일 — 보기와 정답의 끝 · 같은 방식 · 두 문항이 같은 유형')
+const { suffixOf, derivationKind, kindLabel, sameEnding, affixOnly, answerKinds, forcedSameKind, derivativeGuard } = await import('../src/lib/quizRules.js')
+const { guardPartIII, GUARD_RETRIES } = await import('../src/lib/quizClient.js')
+
+check('어미 계열 — -ption · -ution 은 같은 -tion', suffixOf('assumption') === suffixOf('evolution') && suffixOf('decision') === '-tion 명사화')
+check('어미 계열 — rhetorical 은 -ic 이 아니라 -al (archival 과 같다)', suffixOf('rhetorical') === suffixOf('archival') && suffixOf('rhetorical') === '-al 파생' && suffixOf('economic') === '-ic 형용사')
+check('어미 계열 — -ment 는 -ent 보다 먼저', suffixOf('movement') === '-ment 명사화' && suffixOf('dependent') === '-ant 파생')
+check('어미 계열 — -hood · -ship · -dom 은 서로 다르다', new Set([suffixOf('childhood'), suffixOf('friendship'), suffixOf('freedom')]).size === 3)
+check('어미 계열 — 어근이 3자 미만이면 어미가 아니다', suffixOf('age') === '' && suffixOf('goal') === '')
+
+check('파생 방식 — 붙이기', derivationKind('decide', 'decision') === '+-tion 명사화' && derivationKind('converge', 'convergence') === '+-ance 명사화' && derivationKind('strong', 'strength') === '+-th 명사화')
+check('파생 방식 — 떼기 (묵음 e 는 눈감는다)', derivationKind('archival', 'archive') === '--al 파생' && derivationKind('rhetorical', 'rhetoric') === '--al 파생' && derivationKind('erosion', 'erode') === '--tion 명사화')
+check('파생 방식 — 같은 낱말 · 빈 값은 빈 문자열', derivationKind('fail', 'fail') === '' && derivationKind('', 'x') === '')
+check('파생 방식 — 사람이 읽는 말', kindLabel('--al 파생') === '-al 파생 떼기' && kindLabel('+-tion 명사화') === '-tion 명사화 붙이기' && kindLabel('') === '')
+
+check('같은 끝 — 계열이 같다', sameEnding('assumption', 'perception') === '-tion 명사화' && sameEnding('truly', 'remarkably') === '-ly 부사화')
+check('같은 끝 — 계열을 몰라도 끝 세 글자 이상이 같다', sameEnding('height', 'weight') === '-eight 로 끝남', sameEnding('height', 'weight'))
+check('같은 끝 — 다르면 빈 문자열', sameEnding('decision', 'convergence') === '' && sameEnding('wisdom', 'archive') === '' && sameEnding('musician', 'epidemiologist') === '' && sameEnding('act', 'react') === '')
+check('어미만 붙이거나 뗀 쌍', affixOnly('logical', 'logic') && affixOnly('structural', 'structure') && affixOnly('happy', 'happiness') && affixOnly('wise', 'wisdom'))
+check('어간이 바뀌는 쌍은 아니다', !affixOnly('erosion', 'erode') && !affixOnly('angrily', 'anger') && !affixOnly('magnetically', 'magnetism') && !affixOnly('decide', 'decision'))
+
+const dItem = (id, left, right, headword, answer) => ({ id, kind: 'derivative', left, right, headword, answer, hint: '' })
+const guardOf = (...items) => derivativeGuard(items).map((g) => g.text)
+check('가드 1 — B 와 정답의 끝이 같으면 걸린다', guardOf(dItem('a', 'assume', 'assumption', 'perceive', 'perception'))[0]?.includes('둘 다 -tion 명사화'), guardOf(dItem('a', 'assume', 'assumption', 'perceive', 'perception')).join())
+check('가드 1 — -ly 끼리 · -al 끼리', guardOf(dItem('a', 'true', 'truly', 'remarkable', 'remarkably')).length === 1 && guardOf(dItem('a', 'nature', 'natural', 'culture', 'cultural')).length === 1)
+check('가드 2 — 끝은 달라도 같은 어미를 뗀다', guardOf(dItem('a', 'logical', 'logic', 'structural', 'structure'))[0]?.includes('-al 파생 떼기'), guardOf(dItem('a', 'logical', 'logic', 'structural', 'structure')).join())
+check('가드 2 — 어간이 바뀌는 쌍은 걸리지 않는다 (베껴도 안 풀린다)', guardOf(dItem('a', 'angrily', 'anger', 'magnetically', 'magnetism')).length === 0 && guardOf(dItem('a', 'failure', 'fail', 'erosion', 'erode')).length === 0)
+check('가드 — 어미가 다르면 통과', guardOf(dItem('a', 'decide', 'decision', 'converge', 'convergence'), dItem('b', 'assume', 'assumption', 'leak', 'leakage')).length === 0)
+check('가드 — -hood 와 -ship 은 다른 어미', guardOf(dItem('a', 'child', 'childhood', 'apprentice', 'apprenticeship')).length === 0)
+
+// 완성반 Week 02 검수 16 · 17번 — 보기는 멀쩡한데 두 문항이 같은 유형
+const w02 = [dItem('r1', 'wise', 'wisdom', 'archival', 'archive'), dItem('r2', 'strong', 'strength', 'rhetorical', 'rhetoric')]
+const w02Guard = derivativeGuard(w02)
+check('가드 3 — 두 문항이 같은 유형이면 걸린다 (Week 02 검수)', w02Guard.length === 1 && w02Guard[0].text.startsWith('16번 · 17번') && w02Guard[0].text.includes('-al 파생 떼기'), w02Guard.map((g) => g.text).join())
+check('가드 3 — 검수가 낸 고침은 통과', guardOf(dItem('r1', 'wise', 'wisdom', 'archival', 'archive'), dItem('r2', 'decide', 'decision', 'converge', 'convergence')).length === 0)
+check('가드 3 — 어간이 바뀌어도 같은 유형이다', guardOf(dItem('a', 'failure', 'fail', 'erosion', 'erode'), dItem('b', 'growth', 'grow', 'dissolution', 'dissolve')).length === 1)
+check('가드 — 유의어 · 반의어 문항은 보지 않는다', derivativeGuard([{ id: 's', kind: 'synonym', left: 'hide', right: 'conceal', headword: 'reveal', answer: 'disclose' }]).length === 0)
+// 문항 번호는 결과에서의 자리로 센다
+check('가드 3 — 문항 번호는 결과의 자리', derivativeGuard([{ kind: 'synonym', headword: 'x', answer: 'y' }, ...w02])[0].text.startsWith('17번 · 18번'))
+
+// 다시 만들면 풀리는지 — 후보가 그 방식뿐이면 다시 만들어도 같다
+const onlyAl = { derivative: [{ id: 'r1', headword: 'archival', derivatives: ['archive (명)'] }, { id: 'r2', headword: 'rhetorical', derivatives: ['rhetoric (명)', 'rhetorically (부)'] }] }
+const hasOther = { derivative: [{ id: 'r1', headword: 'archival', derivatives: ['archive (명)'] }, { id: 'r2', headword: 'rhetorical', derivatives: ['rhetoric (명)', 'rhetorician (명)'] }] }
+check('후보가 같은 방식뿐이면 다시 만들어도 풀리지 않는다 (-ly 는 후보로 치지 않는다)', derivativeGuard(w02, onlyAl)[0].fixable === false)
+check('다른 방식의 후보가 있으면 다시 만들어 풀 수 있다', derivativeGuard(w02, hasOther)[0].fixable === true)
+check('재료를 모르면 풀 수 있다고 본다', w02Guard[0].fixable === true)
+check('정답 후보의 파생 방식 — -ly 는 다른 후보가 있으면 뺀다', [...answerKinds('rhetorical', ['rhetoric (명)', 'rhetorically (부)'])].join() === '--al 파생' && [...answerKinds('inherent', ['inherently'])].join() === '+-ly 부사화')
+
+// 배정 — 파생어 두 문항의 표제어를 같은 유형뿐인 말로 고르지 않는다
+const dRow = (id, headword, derivs, extra = {}) => ({ id, headword, surface: headword, pos: '형', meaning: `뜻 ${id}`, sentence: `It is ${headword}.`, passageNo: 1, derivatives: derivs.map((word) => ({ word })), synonyms: [], antonyms: [], ...extra })
+const alRows = [
+  dRow('d1', 'archival', ['archive']),
+  dRow('d2', 'rhetorical', ['rhetoric']),
+  dRow('d3', 'structural', ['structure']),
+  // 동사는 PART IV 가 먼저 가져가므로 형용사로 둔다
+  dRow('d4', 'vital', ['vitality']),
+]
+const picked24 = allocate(alRows).parts.III.derivative.map((r) => r.headword)
+check('배정 — 둘째 파생어 문항은 같은 유형뿐인 말을 건너뛴다', picked24.join() === 'archival,vital', picked24.join())
+const onlySame = allocate(alRows.slice(0, 3)).parts.III.derivative.map((r) => r.headword)
+check('배정 — 그런 말밖에 없으면 그대로 채운다 (문항 수가 먼저)', onlySame.join() === 'archival,rhetorical', onlySame.join())
+let sameKindSeeds = 0
+for (let seed = 1; seed <= 200; seed += 1) {
+  const [a, b] = allocate(alRows, { seed }).parts.III.derivative
+  if (forcedSameKind(answerKinds(a.headword, a.derivatives.map((d) => d.word)), answerKinds(b.headword, b.derivatives.map((d) => d.word)))) sameKindSeeds += 1
+}
+check('배정 — 섞어도 같은 유형 두 개가 나오지 않는다 (200번)', sameKindSeeds === 0, `${sameKindSeeds}번`)
+const quizDeriv = plain.parts.III.derivative
+check('배정 — 예전 단어장도 파생어 2개를 채운다', quizDeriv.length === 2 && plain.ok)
+
+// 프롬프트 — 규칙과, 다시 만들 때 걸린 내용
+const iiiBase = { derivative: [{ id: 'r1', headword: 'archival', pos: '형', meaning: '기록의', derivatives: ['archive (명)'] }], synonym: [], antonym: [] }
+const iiiPlain = buildPartIIIPrompt(iiiBase)
+check('PART III 프롬프트 — B 와 정답의 끝 · 같은 방식 · 두 문항 같은 유형을 금한다', iiiPlain.includes('B 와 정답(???)의 끝이 같으면 안 된다') && iiiPlain.includes('같은 방식이면 안 된다') && iiiPlain.includes('두 파생어 문항이 같은 유형이면 안 된다'))
+check('PART III 프롬프트 — 처음 만들 때는 "다시 만드는 이유" 가 없다', !iiiPlain.includes('다시 만드는 이유'))
+check('PART III 프롬프트 — 검수에 나온 낱말을 예로 쓰지 않는다', !/archive\b(?! \(명\))|rhetoric/.test(iiiPlain.replace('archival', '')))
+const iiiRetry = buildPartIIIPrompt({ ...iiiBase, retry: [w02Guard[0].text] })
+check('PART III 프롬프트 — 다시 만들 때 걸린 내용을 싣는다', iiiRetry.includes('## 다시 만드는 이유') && iiiRetry.includes('16번 · 17번 — 두 파생어 문항이 같은 유형'))
+
+// 생성 — 걸리면 걸린 내용을 알려 다시 만들고, 가장 덜 걸린 것을 쓴다
+const iiiResult = (derivs) => ({ items: [...derivs, { id: 's', kind: 'synonym', left: 'hide', right: 'conceal', headword: 'reveal', answer: 'disclose', hint: 'd', rivals: [] }] })
+const badIII = iiiResult([dItem('r1', 'assume', 'assumption', 'perceive', 'perception'), dItem('r2', 'kind', 'kindness', 'leak', 'leakage')])
+const goodIII = iiiResult([dItem('r1', 'modern', 'modernity', 'perceive', 'perception'), dItem('r2', 'kind', 'kindness', 'leak', 'leakage')])
+const guardPayload = { derivative: [{ id: 'r1', headword: 'perceive', derivatives: ['perception (명)'] }, { id: 'r2', headword: 'leak', derivatives: ['leakage (명)'] }], synonym: [{ id: 's', synonyms: ['disclose'] }], antonym: [] }
+const withFetch = async (answers, run) => {
+  const sent = []
+  const real = globalThis.fetch
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    sent.push(body)
+    const next = answers[Math.min(sent.length - 1, answers.length - 1)]
+    if (next instanceof Error) throw next
+    return { ok: true, status: 200, json: async () => ({ result: JSON.parse(JSON.stringify(next)), usage: { n: sent.length }, durationMs: sent.length }) }
+  }
+  try {
+    return { out: await run(), sent }
+  } finally {
+    globalThis.fetch = real
+  }
+}
+const firstOf = (r) => ({ result: JSON.parse(JSON.stringify(r)), usage: { n: 0 }, durationMs: 0 })
+
+const fixed = await withFetch([goodIII], () => guardPartIII(firstOf(badIII), guardPayload, {}))
+check('걸리면 다시 만든다 — 한 번에 풀리면 한 번만', fixed.sent.length === 1 && fixed.out.guardRetries === 1 && fixed.out.result.items[0].left === 'modern', `요청 ${fixed.sent.length}번`)
+check('다시 만들 때 걸린 내용을 재료에 싣는다', fixed.sent[0].part === 'III' && fixed.sent[0].payload.retry?.[0].includes('둘 다 -tion 명사화') && fixed.sent[0].payload.derivative.length === 2)
+check('고른 결과에 힌트를 입힌다', fixed.out.result.items[2].hint === 'd' && fixed.out.result.items[2].accepted?.[0] === 'disclose')
+
+const clean = await withFetch([goodIII], () => guardPartIII(firstOf(goodIII), guardPayload, {}))
+check('걸리지 않으면 다시 만들지 않는다', clean.sent.length === 0 && clean.out.guardRetries === 0)
+
+const stubborn = await withFetch([badIII], () => guardPartIII(firstOf(badIII), guardPayload, {}))
+check(`끝내 걸리면 ${GUARD_RETRIES}번까지만 다시 만들고 그 결과를 둔다`, stubborn.sent.length === GUARD_RETRIES && stubborn.out.guardRetries === GUARD_RETRIES && stubborn.out.result.items.length === 3)
+
+const worse = iiiResult([dItem('r1', 'assume', 'assumption', 'perceive', 'perception'), dItem('r2', 'store', 'storage', 'leak', 'leakage')])
+const keepBest = await withFetch([worse], () => guardPartIII(firstOf(badIII), guardPayload, {}))
+check('다시 만든 것이 더 많이 걸리면 처음 것을 쓴다', keepBest.out.result.items[1].left === 'kind', keepBest.out.result.items[1].left)
+
+const broken24 = await withFetch([new Error('timeout')], () => guardPartIII(firstOf(badIII), guardPayload, {}))
+check('다시 만들다 실패하면 처음 것을 쓴다', broken24.out.result.items[0].answer === 'perception' && broken24.sent.length === 1)
+
+const unfixable = await withFetch([goodIII], () => guardPartIII(firstOf(iiiResult(w02)), onlyAl, {}))
+check('다시 만들어도 풀리지 않는 것만 남으면 다시 만들지 않는다', unfixable.sent.length === 0 && unfixable.out.guardRetries === 0)
+
+// 검사 — 남은 것은 노란 줄로 짚는다
+const iiiIssues = checkPart('III', iiiResult(w02), guardPayload)
+check('검사 — 걸린 채 남으면 짚는다', iiiIssues.some((x) => x.includes('두 파생어 문항이 같은 유형')), iiiIssues.join(' · '))
+
+// 생성 흐름 — PART III 만 다시 만들 때도 가드를 거친다
+const made24 = await withFetch([badIII, goodIII], () => generateQuizParts({ parts: plain.parts, model: 'm', effort: 'e', only: ['III'] }))
+const madeIII = made24.out.byPart.III
+check('생성 — 처음 결과가 걸리면 다시 만든 결과가 저장된다', made24.sent.length === 2 && madeIII.guardRetries === 1 && madeIII.result.items[0].left === 'modern' && !madeIII.issues.some((x) => x.includes('둘 다')), madeIII.issues.join(' · '))
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

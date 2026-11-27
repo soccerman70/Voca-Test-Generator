@@ -124,7 +124,18 @@ definitions 는 입력 ${items.length}개 전부를 입력 순서대로 포함�
 /* PART III — 어휘 관계 분석                                           */
 /* ------------------------------------------------------------------ */
 
-export function buildPartIIIPrompt({ derivative, synonym, antonym }) {
+/**
+ * @param {{derivative, synonym, antonym, retry?: string[]}} payload
+ *   retry — 앞서 만든 결과가 파생어 가드레일(quizRules 의 derivativeGuard)에 걸린 내용. 있으면 다시 만드는 호출이다.
+ */
+export function buildPartIIIPrompt({ derivative, synonym, antonym, retry }) {
+  const retryBlock =
+    Array.isArray(retry) && retry.length
+      ? `\n\n## 다시 만드는 이유\n앞서 만든 문항이 파생어 문항 규칙을 어겼다. 이번에는 아래가 **하나도** 남지 않게 만들어라.\n` +
+        retry.map((r) => `- ${String(r).slice(0, 300)}`).join('\n') +
+        `\n보기 쌍(A : B)을 다른 방식의 쌍으로 바꾸거나, 후보가 여럿이면 다른 방식의 후보를 정답으로 고르면 된다.`
+      : ''
+
   // avoid — 후보 가운데 PART IV 문장에 나오는 말. 정답으로 고르면 PART IV 가 답을 보여준다
   const line = (it, extra) =>
     `id=${it.id}  ${it.headword} (${it.pos}) — 뜻: ${it.meaning}${extra}` +
@@ -141,11 +152,18 @@ ${COMMON}
 정답은 표제어의 **파생어**다.
 
 - 형태가 일반적이지 않은 파생어를 우선한다. 단순히 -ly 만 붙인 것은 정답으로 쓰지 마라.
-- **가장 중요 — 보기 쌍(A:B)의 파생 어미와 정답의 파생 어미가 서로 달라야 한다.**
-  같으면 학생이 어미만 베껴서 풀 수 있어 문항이 무의미해진다.
+- **가장 중요 — B 와 정답(???)의 끝이 같으면 안 된다.** 보기 쌍(A:B)의 파생 어미와 정답의 파생 어미가 서로 달라야 한다.
+  같으면 학생이 어미만 베껴서 풀 수 있어 문항이 무의미해진다. 받은 뒤 코드가 검사하고, 어기면 다시 만들게 한다.
   - 좋음: \`assume : assumption = leak : leakage\`   (-ption 과 -age 로 다름)
   - 좋음: \`modern : modernity = evolve : evolution\` (-ity 와 -tion 으로 다름)
   - 나쁨: \`assume : assumption = perceive : perception\` (둘 다 -tion, 베끼면 풀림)
+  - 나쁨: \`nature : natural = culture : cultural\` (둘 다 -al)
+- **끝 글자가 달라도 A → B 와 C → 정답이 같은 방식이면 안 된다.** 어미를 **떼는** 문항도 마찬가지다.
+  - 나쁨: \`logical : logic = structural : structure\` (둘 다 -al 을 뗀다 — 끝은 달라도 방식을 베끼면 풀린다)
+  - 좋음: \`wide : width = structural : structure\` (보기는 -th 를 붙이고 정답은 -al 을 뗀다)
+- **두 파생어 문항이 같은 유형이면 안 된다.** 두 문항의 정답이 같은 방식(둘 다 -al 을 뗀 말, 둘 다 -tion 을 붙인 말)으로
+  만들어지지 않게 한다. 후보가 여럿인 표제어는 다른 문항과 방식이 다른 후보를 정답으로 고른다.
+  - 나쁨: 한 문항의 정답이 industrial → industry, 다른 문항의 정답이 cultural → culture (둘 다 -al 을 떼어 명사를 만든다)
 - A : B 는 정답과 **같은 품사 관계**여야 한다 (동사→명사면 동사→명사).
 - A, B 는 고등학생이 아는 평이한 단어로 고른다.
 - 첫 글자 힌트를 주지 않는다 (hint 는 빈 문자열).
@@ -180,7 +198,7 @@ ${derivative.map((it) => line(it, ` — 파생어 후보: ${it.derivatives.join(
 ${synonym.map((it) => line(it, ` — 유의어 후보: ${it.synonyms.join(', ')}`)).join('\n')}
 
 ## 반의어 문항 대상 (2개)
-${antonym.map((it) => line(it, ` — 반의어 후보: ${it.antonyms.join(', ')}`)).join('\n')}
+${antonym.map((it) => line(it, ` — 반의어 후보: ${it.antonyms.join(', ')}`)).join('\n')}${retryBlock}
 
 ## 출력 형식
 {

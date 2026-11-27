@@ -158,24 +158,31 @@ export const useStore = create(
        * 지문 입력·표제어 선택을 거치지 않은 경로이므로 sourceFiles 와 selections 는 비운다.
        * 남겨두면 불러온 단어장과 아무 관계 없는 선택이 화면에 남아 어긋난다.
        * 불러오는 순간이 곧 확정이다 — 표를 고치면 updateRow 가 확정을 푼다.
+       *
+       * keepPassages — 지문이 들어 있지 않은 단어장(검수본)을, 같은 지문을 이미 넣어 둔 채 불러올 때.
+       * 넣어 둔 지문 · 파일 목록을 그대로 두고 표만 받는다. rows 는 그 지문에 이어 둔 것이어야 한다
+       * (linkRowsToPassages). 표제어 선택 · 단어장 생성을 거치지 않고 지문이 딸린 시험지를 만드는 길이다.
        */
-      loadWordbook: ({ rows, passages = [], docTitle = '' }) =>
-        set((s) => ({
-          ...keepPrev(s, '단어장 불러오기'),
-          rows,
-          passages,
-          sourceFiles: [],
-          selections: [],
-          focusedId: passages[0]?.id ?? null,
-          docTitle,
-          // 단어장 제목(2027 겨울학기 완성반 Week02)의 연도 · 주차를 머리 칸에도 적어 둔다 — 제목을 바꿔도 남는다
-          quizHead: headFromTitle(docTitle, s.quizHead),
-          antonymStats: null,
-          lastUsage: null,
-          confirmedAt: Date.now(),
-          step: 'quiz',
-          ...NO_QUIZZES,
-        })),
+      loadWordbook: ({ rows, passages = [], docTitle = '', keepPassages = false }) =>
+        set((s) => {
+          // 지문을 그대로 두는 길에서는 지문을 넣으며 적어 둔 제목이 이 작업의 제목이다. 비어 있을 때만 파일 제목을 쓴다
+          const title = keepPassages ? s.docTitle || docTitle : docTitle
+          return {
+            // 지문을 그대로 두는 길에서 밀려나는 것은 표제어 선택과 표뿐이다. 그것도 없으면 보관할 작업이 없다
+            ...(keepPassages && !s.rows.length && !s.selections.length ? {} : keepPrev(s, '단어장 불러오기')),
+            rows,
+            ...(keepPassages ? {} : { passages, sourceFiles: [], focusedId: passages[0]?.id ?? null }),
+            selections: [],
+            docTitle: title,
+            // 단어장 제목(2027 겨울학기 완성반 Week02)의 연도 · 주차를 머리 칸에도 적어 둔다 — 제목을 바꿔도 남는다
+            quizHead: headFromTitle(title, s.quizHead),
+            antonymStats: null,
+            lastUsage: null,
+            confirmedAt: Date.now(),
+            step: 'quiz',
+            ...NO_QUIZZES,
+          }
+        }),
 
       /**
        * 3단계에서, 내보냈다가 엑셀에서 고친 단어장을 다시 받는다. 화면은 3단계에 머문다.

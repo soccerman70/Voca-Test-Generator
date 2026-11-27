@@ -16,7 +16,9 @@ export default function App() {
   const available = {
     input: true,
     select: passages.length > 0,
-    result: rows.length > 0,
+    // 단어장은 표가 없어도 열린다 — 만들어 둔 단어장을 불러오는 자리가 여기다 (WordbookStart).
+    // 표가 있어야만 열리게 두면, 지문을 넣고 완성한 단어장을 넣으려는 사람이 막힌 칩 앞에서 길을 잃는다
+    result: true,
     // 시험지는 단어장이 있어야 낼 수 있다
     quiz: rows.length > 0,
   }

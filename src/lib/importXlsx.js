@@ -11,7 +11,8 @@ import {
   parseDerivatives,
 } from './exportXlsx.js'
 import { inflectionKey, silentEKey, findWholeWord, findInflected } from './duplicates.js'
-import { stripParagraphLabel, dropSummarySentences } from './passages.js'
+import { stripParagraphLabel, dropSummarySentences, splitSentences } from './passages.js'
+import { sentenceSimilarity, MIN_SIMILARITY } from './quizBuild.js'
 
 /** 셀 값 → 문자열. 서식 있는 글자와 수식 결과도 평문으로 꺼낸다. */
 export function cellText(cell) {
@@ -297,6 +298,66 @@ export function isSameWork(rows, passages) {
   if (!text || !sentences.length) return false
   const found = sentences.filter((s) => text.includes(s)).length
   return found * 2 >= sentences.length
+}
+
+/**
+ * 지문이 들어 있지 않은 단어장의 줄을, 따로 넣은 지문에 잇는다.
+ *
+ * 검수를 거친 단어장은 숨김 시트(_meta · _passages)가 빠진 채 돌아온다. 그 파일만 불러오면 지문이 없어
+ * PART IV 에 앞뒤 문장을 붙이지 못한다. 예전에는 지문을 살리려면 지문 → 표제어 선택 → 단어장 생성을 다시 거친 뒤
+ * 3단계에서 고친 엑셀을 불러와야 했다. 지문과 단어장이 둘 다 있으면 줄마다 지문 번호만 이으면 된다.
+ *
+ * 줄의 출처 문장이 어느 지문에 있는지로 잇는다 (같은 작업인지 보는 기준과 같다 — isSameWork).
+ *   1. 글자 그대로 들어 있는 지문
+ *   2. 없으면 가장 닮은 문장이 있는 지문 — 검수에서 출처 문장을 고친 줄 (quizBuild 의 닮음 기준)
+ * 같은 문장이 여러 지문에 있으면 출처 칸이 그 지문 이름 · 번호와 같은 쪽을 고른다.
+ * 못 이은 줄은 지문 번호를 비운다 — 번호만 믿고 이으면 PART IV 가 그 지문의 다른 문장을 싣는다.
+ *
+ * @param {Array} rows 불러온 단어장의 줄
+ * @param {Array} passages 따로 넣은 지문 [{ no, label, english }]
+ * @returns {{ rows: Array, linked: number, unlinked: string[] }} 이은 줄(새 배열) · 이은 수 · 못 이은 표제어
+ */
+export function linkRowsToPassages(rows, passages) {
+  const pool = (passages || []).map((p) => ({
+    no: p.no,
+    label: String(p.label ?? p.no),
+    text: squash(p.english),
+    sentences: splitSentences(p.english || '').map((s) => squash(stripParagraphLabel(s))),
+  }))
+
+  const unlinked = []
+  const out = (rows || []).map((row) => {
+    const sentence = squash(row.sentence)
+    const source = String(row.passageLabel ?? '').trim()
+    const named = (p) => (source && p.label === source) || (row.passageNo !== undefined && p.no === row.passageNo)
+
+    let found = null
+    if (sentence) {
+      const holding = pool.filter((p) => p.text.includes(sentence))
+      found = holding.find(named) || holding[0] || null
+      if (!found) {
+        let best = 0
+        for (const p of pool) {
+          const score = Math.max(0, ...p.sentences.map((s) => sentenceSimilarity(s, sentence)))
+          // 똑같이 닮았으면 출처 칸이 가리키는 지문이 이긴다
+          if (score > best || (score === best && found && !named(found) && named(p))) {
+            best = score
+            found = p
+          }
+        }
+        if (best < MIN_SIMILARITY) found = null
+      }
+    }
+
+    if (!found) {
+      unlinked.push(row.headword)
+      return { ...row, passageNo: undefined }
+    }
+    // 보이는 이름은 출처 칸을 따른다 (parseWorkbook 과 같은 규칙). 비어 있으면 지문 이름을 쓴다
+    return { ...row, passageNo: found.no, passageLabel: source || found.label }
+  })
+
+  return { rows: out, linked: out.length - unlinked.length, unlinked }
 }
 
 /**

@@ -113,7 +113,7 @@ export function sentenceSimilarity(a, b) {
 }
 
 /** 이만큼 닮아야 고친 문장으로 본다 — 다른 문장의 최고치(0.61)와 고친 문장의 최저치(0.82) 사이 */
-const MIN_SIMILARITY = 0.7
+export const MIN_SIMILARITY = 0.7
 
 /** text 와 가장 닮은 문장의 자리. fits 를 주면 그것을 만족하는 문장만 본다. 충분히 닮은 것이 없으면 -1. */
 function mostSimilar(sentences, text, fits = () => true) {

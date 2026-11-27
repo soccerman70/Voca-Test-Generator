@@ -21,6 +21,7 @@ import {
   STORY_OPENINGS,
   STORY_ENDINGS,
   CHOICE_ROLES,
+  derivativeGuard,
 } from './quizRules.js'
 
 /**
@@ -115,6 +116,105 @@ export function resolveHints(result, payload) {
   return result
 }
 
+/* ------------------------------------------------------------------ */
+/* PART V — 선지 자리와 문항 순서는 코드가 정한다                       */
+/* ------------------------------------------------------------------ */
+
+/** 0 … n-1 을 무작위로 늘어놓는다 (Fisher–Yates) */
+function randomOrder(n, random) {
+  const order = Array.from({ length: n }, (_, i) => i)
+  for (let i = n - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  return order
+}
+
+/** 선지를 다시 놓을 수 있는 문항인지 — 선지가 둘 이상이고 정답 번호가 모두 선지 안을 가리킨다 */
+const canReorder = (it) =>
+  Array.isArray(it?.choices) &&
+  it.choices.length >= 2 &&
+  Array.isArray(it.answers) &&
+  it.answers.every((n) => Number.isInteger(n) && n >= 1 && n <= it.choices.length)
+
+/** 선지를 order 순서로 다시 놓는다. 정답 번호 · 선택지 표시(roles) · 틀린 이유(reasons)가 선지를 따라간다. */
+function reorderChoices(it, order) {
+  const move = (list) => (Array.isArray(list) && list.length === order.length ? order.map((from) => list[from]) : list)
+  const wasAnswer = new Set(it.answers)
+  return {
+    ...it,
+    choices: move(it.choices),
+    roles: move(it.roles),
+    reasons: move(it.reasons),
+    answers: order.map((from, to) => (wasAnswer.has(from + 1) ? to + 1 : 0)).filter(Boolean),
+  }
+}
+
+/**
+ * 정답 자리가 얼마나 치우쳤는지 — 낮을수록 고르다.
+ * - 자리(①~⑤)마다 "그 자리가 정답인 문항 수" 가 평균에서 벗어난 만큼. ⑤ 가 매번 정답이거나 ④ 가 매번 오답이면 커진다.
+ * - 정답 조합이 같은 문항 쌍(①③⑤ · ①③⑤)마다 큰 벌점.
+ */
+function positionBias(items) {
+  const list = items.filter(canReorder)
+  const width = Math.max(0, ...list.map((it) => it.choices.length))
+  const counts = Array.from({ length: width }, () => 0)
+  const combos = new Map()
+  for (const it of list) {
+    for (const n of it.answers) counts[n - 1] += 1
+    const combo = [...it.answers].sort((a, b) => a - b).join('')
+    combos.set(combo, (combos.get(combo) || 0) + 1)
+  }
+  // 평균과의 차를 정수로 센다 (자리 수를 곱해 둔다). 소수로 더하면 더하는 순서에 따라 끝자리가 달라져,
+  // 점수가 같아야 할 배열 가운데 남는 정답 하나가 ① · ② 에 놓인 것만 늘 이긴다 (스모크 테스트에서 ①② 50% · ③④⑤ 40%)
+  const total = counts.reduce((s, c) => s + c, 0)
+  const uneven = counts.reduce((s, c) => s + (c * width - total) ** 2, 0)
+  const samePairs = [...combos.values()].reduce((s, c) => s + (c * (c - 1)) / 2, 0)
+  return uneven + samePairs * SAME_COMBO_PENALTY
+}
+
+/** 같은 정답 조합 한 쌍의 벌점 — 자리별 정답 수가 아무리 고르지 않아도 이보다 작다 (5문항 · 5자리면 많아야 500) */
+const SAME_COMBO_PENALTY = 10000
+
+/** 무작위 배열을 이만큼 만들어 보고 가장 고른 것을 쓴다 */
+const ARRANGE_TRIES = 200
+
+/**
+ * PART V 의 선지 자리와 문항 순서를 다시 놓는다. 받은 결과를 고쳐 쓴다.
+ *
+ * 프롬프트로 "정답이 특정 번호에 몰리지 않게" 를 부탁해도 AI 는 매주 같은 틀을 낸다 (완성반 Week 1~12 정답해설 11개 · 55문항:
+ * 26번은 8주가 정답 3개이고 그중 6주가 ①③⑤, 27번은 8주가 정답 2개이고 5주가 ②⑤, 30번은 8주가 정답 1개이고 6주가 ④.
+ * ⑤ 가 정답인 문항 56% · ③ 33%). 자리를 아는 학생은 낱말을 몰라도 맞힌다. 그래서 자리는 코드가 정한다.
+ *
+ * - 문항마다 선지를 무작위로 섞는다. 정답 번호 · roles · reasons 가 선지를 따라간다.
+ *   아무렇게나 한 번 섞으면 우연히 한 자리가 다섯 문항 내내 오답이거나 두 문항의 정답 조합이 같아질 수 있다.
+ *   여러 번 섞어 보고 자리별 정답 수가 가장 고르고 같은 조합이 없는 것을 고른다 (positionBias).
+ * - 문항 순서도 섞는다. AI 는 정답 3개 → 2개 → 1개 순으로 만들어 문항 번호가 정답 개수를 알려 준다.
+ *
+ * 복수 정답 점검(checkPartVAnswers)과 검사(checkV)는 이 뒤에 돌린다 — 둘 다 선지 번호로 말한다.
+ *
+ * @param {{items: Array}} result PART V 결과
+ * @param {() => number} [random] 0 이상 1 미만의 난수. 점검할 때만 바꿔 넣는다.
+ */
+export function arrangePartV(result, random = Math.random) {
+  const items = result?.items
+  if (!Array.isArray(items) || !items.length) return result
+
+  let best = null
+  let bestBias = Infinity
+  for (let i = 0; i < ARRANGE_TRIES; i += 1) {
+    const tried = items.map((it) => (canReorder(it) ? reorderChoices(it, randomOrder(it.choices.length, random)) : it))
+    const bias = positionBias(tried)
+    if (bias < bestBias) {
+      best = tried
+      bestBias = bias
+    }
+  }
+
+  result.items = randomOrder(best.length, random).map((from) => best[from])
+  return result
+}
+
 /**
  * 저장된 AI 결과에 지금 규칙을 다시 입힌 사본 — PART III 힌트(두 글자)와 인정 정답, PART V · VI 빈칸 앞 a(n).
  * 규칙을 바꾸기 전에 만든 시험지도 문항을 다시 만들지 않고 내려받기만 하면 맞는다.
@@ -140,47 +240,6 @@ export function withCurrentRules(gen) {
 /* ------------------------------------------------------------------ */
 /* 검사                                                                */
 /* ------------------------------------------------------------------ */
-
-/**
- * 파생 어미를 **계열**로 묶는다.
- *
- * 글자 그대로 비교하면 assumption(-ption)과 evolution(-ution)이 다른 어미로 보인다.
- * 하지만 학생 눈에는 둘 다 같은 -tion 명사화이고, 보기를 베끼는 것만으로 풀린다.
- * 명세가 `assume : assumption = perceive : perception` 을 막는 이유가 이것이다.
- * 그래서 철자가 아니라 파생 방식이 같은지를 본다.
- */
-const FAMILY = [
-  [/(?:ation|ition|ution|ption|ction|sion|tion)$/, '-tion 명사화'],
-  [/(?:ability|ibility|ity|ety)$/, '-ity 명사화'],
-  [/(?:ancy|ency|ance|ence)$/, '-ance 명사화'],
-  [/ment$/, '-ment 명사화'],
-  [/ness$/, '-ness 명사화'],
-  [/(?:ship|hood|dom)$/, '-ship 명사화'],
-  [/ism$/, '-ism 명사화'],
-  [/(?:ist|er|or)$/, '행위자 명사'],
-  [/age$/, '-age 명사화'],
-  [/ure$/, '-ure 명사화'],
-  [/(?:able|ible)$/, '-able 형용사'],
-  [/ive$/, '-ive 형용사'],
-  [/(?:ical|ic)$/, '-ic 형용사'],
-  [/(?:ious|eous|ous)$/, '-ous 형용사'],
-  [/ful$/, '-ful 형용사'],
-  [/less$/, '-less 형용사'],
-  [/(?:ary|ory)$/, '-ary 형용사'],
-  [/(?:ize|ise|ify|ate|en)$/, '동사화'],
-  [/(?:ally|ly)$/, '-ly 부사화'],
-  [/y$/, '-y 파생'],
-]
-
-/** 어근이 3자 미만으로 남으면 어미로 보지 않는다 (age 자체가 -age 가 되는 것을 막는다). */
-export function suffixOf(word) {
-  const w = String(word || '').toLowerCase()
-  for (const [re, family] of FAMILY) {
-    const m = w.match(re)
-    if (m && w.length - m[0].length >= 3) return family
-  }
-  return ''
-}
 
 function checkII(result, payload) {
   const issues = []
@@ -214,14 +273,12 @@ function checkIII(result) {
   if (kinds.filter((k) => k === 'synonym').length !== 1) issues.push('유의어 문항이 1개가 아님')
   if (kinds.filter((k) => k === 'antonym').length !== 2) issues.push('반의어 문항이 2개가 아님')
 
+  // 파생어 가드레일 — 보기와 정답의 끝이 같거나 같은 방식이면 베끼는 것만으로 풀리고, 두 문항이 같은 유형이어도 안 된다.
+  // 생성할 때 걸리면 다시 만들므로(generateQuizParts), 여기 남은 것은 다시 만들어도 풀리지 않은 것이다
+  issues.push(...derivativeGuard(items).map((g) => g.text))
+
   for (const it of items) {
     if (it.kind === 'derivative') {
-      const a = suffixOf(it.right)
-      const b = suffixOf(it.answer)
-      // 어미가 같으면 보기를 베끼는 것만으로 풀린다 — 문항이 무의미해진다
-      if (a && b && a === b) {
-        issues.push(`${it.headword} — 보기(${it.right})와 정답(${it.answer})이 둘 다 ${a}`)
-      }
       if (/ly$/i.test(it.answer || '')) issues.push(`${it.headword} — 정답이 단순 -ly 파생(${it.answer})`)
       if (it.hint) issues.push(`${it.headword} — 파생어 문항에는 첫 글자를 주지 않는다`)
     } else if (!it.hint) {
@@ -500,6 +557,38 @@ export async function checkPartVAnswers(result, { model, effort }) {
 /* 실행                                                                */
 /* ------------------------------------------------------------------ */
 
+/** PART III 가 파생어 가드레일에 걸렸을 때 다시 만드는 횟수 */
+export const GUARD_RETRIES = 2
+
+/**
+ * 받은 PART III 를 파생어 가드레일(derivativeGuard)에 대 보고, 걸리면 걸린 내용을 프롬프트에 붙여 다시 만든다.
+ *
+ * 프롬프트의 "보기와 정답의 어미가 달라야 한다" 는 부탁이라 어길 수 있다. 예전에는 노란 줄로 알리기만 해서
+ * 사람이 못 보면 그대로 인쇄됐다. 걸린 채로 두지 않고 GUARD_RETRIES 번까지 다시 만들어, 가장 덜 걸린 것을 쓴다.
+ * - 다시 만들어도 풀리지 않는 것(두 표제어의 후보가 같은 방식뿐)만 남으면 다시 만들지 않는다 — 배정에서 막는다.
+ * - 다시 만들다 실패하면(네트워크 · 시간 초과) 그때까지 가장 나은 것을 쓴다. 남은 것은 검사(checkIII)가 짚는다.
+ * 힌트(resolveHints)는 여기서 입힌다 — 고른 결과에만 입히면 된다.
+ *
+ * @returns {{ result, usage, durationMs, guardRetries: number }}
+ */
+export async function guardPartIII(first, payload, { model, effort, signal } = {}) {
+  let best = { ...first, guard: derivativeGuard(first.result?.items, payload) }
+  let guardRetries = 0
+  while (guardRetries < GUARD_RETRIES && best.guard.some((g) => g.fixable) && !signal?.aborted) {
+    guardRetries += 1
+    let again
+    try {
+      again = await post({ part: 'III', payload: { ...payload, retry: best.guard.filter((g) => g.fixable).map((g) => g.text) }, model, effort })
+    } catch {
+      break
+    }
+    const guard = derivativeGuard(again.result?.items, payload)
+    if (guard.length < best.guard.length) best = { ...again, guard }
+  }
+  resolveHints(best.result, payload)
+  return { result: best.result, usage: best.usage, durationMs: best.durationMs, guardRetries }
+}
+
 /**
  * 네 PART 를 동시에 만든다.
  * 하나가 실패해도 나머지는 살린다 — 다시 만들 때 성공한 것까지 버릴 이유가 없다.
@@ -524,11 +613,16 @@ export async function generateQuizParts({ parts, model, effort, startNo = 31, on
     targets.map(async (part) => {
       if (signal?.aborted) return
       try {
-        const { result, usage, durationMs } = await post({ part, payload: payloads[part], model, effort })
-        if (part === 'III') resolveHints(result, payloads.III)
+        const first = await post({ part, payload: payloads[part], model, effort })
+        // PART III 파생어 문항은 가드레일에 걸리면 걸린 내용을 알려 다시 만든다
+        const { result, usage, durationMs, guardRetries } =
+          part === 'III' ? await guardPartIII(first, payloads.III, { model, effort, signal }) : first
         // 빈칸 바로 앞 관사는 a(n) — "a ___" 는 첫소리가 다른 보기를 지운다 (Week 03 검수 35번)
         if (part === 'V') for (const it of result?.items || []) it.sentence = neutralArticles(it.sentence)
         if (part === 'VI' && result) result.story = neutralArticles(result.story)
+        // PART V 의 선지 자리와 문항 순서는 코드가 다시 놓는다 — AI 는 매주 같은 자리에 정답을 둔다.
+        // 점검과 검사가 선지 번호로 말하므로 그보다 먼저 한다
+        if (part === 'V') arrangePartV(result)
         // PART V 는 만든 뒤 정답 없이 한 번 더 풀어 복수 정답을 점검한다 (시험지 검수 기준)
         if (part === 'V') await checkPartVAnswers(result, { model, effort })
         byPart[part] = {
@@ -536,6 +630,8 @@ export async function generateQuizParts({ parts, model, effort, startNo = 31, on
           usage,
           durationMs,
           issues: CHECK[part](result, payloads[part]),
+          // 가드레일에 걸려 다시 만든 횟수 (PART III)
+          ...(guardRetries ? { guardRetries } : {}),
         }
       } catch (err) {
         byPart[part] = { error: err.message, issues: [] }

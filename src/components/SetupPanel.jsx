@@ -1,14 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { extractText, fileKind, fetchGoogleFile } from '../lib/textExtract.js'
 import { splitMultiple, mergePassages, removePassage } from '../lib/passages.js'
 import { MODELS, EFFORTS, PRESETS, presetOf, aiLabel } from '../lib/models.js'
 import { downloadText } from '../lib/exportXlsx.js'
-import { readWordbook, compareWork } from '../lib/importXlsx.js'
+import { readWordbook } from '../lib/importXlsx.js'
 import { checkHealth } from '../lib/aiClient.js'
 import { useStore, DOC_TITLE_MAX } from '../store.js'
 import WorkflowBanner from './WorkflowBanner.jsx'
-import ImportNotes from './ImportNotes.jsx'
-import WorkCompare from './WorkCompare.jsx'
+import WordbookImportPanel from './WordbookImportPanel.jsx'
 
 const SPLIT_LABEL = {
   marker: '지문 번호 표시를 기준으로 나눴습니다',
@@ -24,6 +23,9 @@ const STYLE_SAMPLE = {
   dot: '1.',
   paren: '1)',
 }
+
+/** 단어장 파일인지 — 지문 올리는 자리에 함께 넣어도 단어장으로 읽는다 */
+const isWordbookFile = (file) => /\.xlsx$/i.test(file?.name || '')
 
 /** 파일마다 한 번만 붙는 열쇠. 지문 id 가 여기서 나오므로 파일이 살아 있는 동안 변하지 않는다. */
 let sourceSeq = 0
@@ -61,10 +63,8 @@ export default function SetupPanel() {
     docTitle,
     sourceFiles,
     rows,
-    selections,
     lastUsage,
     loadPassages,
-    loadWordbook,
     setPassages,
     setTargetCount,
     setDocTitle,
@@ -116,11 +116,28 @@ export default function SetupPanel() {
     [loadPassages]
   )
 
-  /** 이미 올린 파일 뒤에 새 파일을 더한다. 갈아끼우지 않는다. */
-  const handleFiles = useCallback(
-    async (fileList) => {
-      const picked = [...(fileList || [])]
-      if (!picked.length) return
+  /**
+   * 이미 만든 단어장 XLSX 를 읽는다. 바로 넘기지 않고 무엇이 들어왔는지 먼저 보여준다.
+   * keepError — 같은 묶음의 지문 파일을 읽다 띄운 알림(이미 올린 파일 등)을 지우지 않는다.
+   */
+  const handleWordbook = useCallback(async (file, { keepError = false } = {}) => {
+    if (!file) return
+    if (!keepError) setError('')
+    setImported(null)
+    try {
+      setBusy({ label: `${file.name} 읽는 중…` })
+      const parsed = await readWordbook(file)
+      setImported({ name: file.name, ...parsed })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(null)
+    }
+  }, [])
+
+  /** 이미 올린 파일 뒤에 새 지문 파일을 더한다. 갈아끼우지 않는다. */
+  const addPassageFiles = useCallback(
+    async (picked) => {
       setError('')
 
       const already = new Set(sourceFiles.map((f) => f.name))
@@ -163,6 +180,23 @@ export default function SetupPanel() {
     [ingest, sourceFiles]
   )
 
+  /**
+   * 올린 파일을 지문과 단어장(.xlsx)으로 가른다. 지문을 먼저 넣고 단어장을 읽는다 —
+   * 단어장 확인 패널이 방금 넣은 지문과 견줘, 그 지문을 그대로 쓸 수 있는지 알려 준다.
+   */
+  const handleFiles = useCallback(
+    async (fileList) => {
+      const all = [...(fileList || [])]
+      const books = all.filter(isWordbookFile)
+      const picked = all.filter((f) => !isWordbookFile(f))
+      if (picked.length) await addPassageFiles(picked)
+      if (!books.length) return
+      await handleWordbook(books[0], { keepError: picked.length > 0 })
+      if (books.length > 1) setError(`단어장은 한 번에 하나만 불러옵니다. ${books[0].name} 만 읽었습니다.`)
+    },
+    [addPassageFiles, handleWordbook]
+  )
+
   /** 구글 링크의 파일을 받아, 직접 올린 파일과 같은 길로 넘긴다. 실패하면 입력창을 열어 둔다. */
   const handleLink = async () => {
     setError('')
@@ -178,38 +212,6 @@ export default function SetupPanel() {
     }
     setLinkDraft(null)
     handleFiles([file])
-  }
-
-  /** 이미 만든 단어장 XLSX 를 읽는다. 바로 넘기지 않고 무엇이 들어왔는지 먼저 보여준다. */
-  const handleWordbook = async (file) => {
-    if (!file) return
-    setError('')
-    setImported(null)
-    try {
-      setBusy({ label: `${file.name} 읽는 중…` })
-      const parsed = await readWordbook(file)
-      setImported({ name: file.name, ...parsed })
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(null)
-    }
-  }
-
-  // 불러올 단어장을 지금 작업과 견준다. 패널이 무엇이 바뀌는지 보여주고, 다른 작업이면 붉게 세운다.
-  const comparison = useMemo(
-    () => (imported ? compareWork({ rows, selections, passages, docTitle }, imported) : null),
-    [imported, rows, selections, passages, docTitle]
-  )
-  const otherWork = Boolean(comparison?.hasWork && !comparison.sameWork)
-
-  /**
-   * 지문 입력 · 표제어 선택을 거치지 않는 경로라 지금까지의 작업이 전부 밀린다.
-   * 예전의 "모두 지우고 바꿀까요?" 확인 창은 뺐다 — 늘 같은 문구라 습관처럼 넘기게 된다.
-   * 대신 패널이 지금 작업과 견준 내용을 보이고, 바꾼 작업은 store 가 한 벌 보관해 되살릴 수 있다.
-   */
-  const applyWordbook = () => {
-    loadWordbook({ rows: imported.rows, passages: imported.passages, docTitle: imported.docTitle })
   }
 
   const removeSource = (key) => {
@@ -251,7 +253,7 @@ export default function SetupPanel() {
           <input
             ref={inputRef}
             type="file"
-            accept=".docx,.pdf,.txt"
+            accept=".docx,.pdf,.txt,.xlsx"
             multiple
             hidden
             onChange={(e) => {
@@ -295,6 +297,12 @@ export default function SetupPanel() {
                   {sourceFiles.length
                     ? '이미 올린 파일은 그대로 두고 새 파일의 지문만 뒤에 붙입니다'
                     : '여러 개를 한 번에 올릴 수 있습니다 · .docx 권장 · .pdf 는 텍스트 변환 후 사용 · .txt 도 가능'}
+                  {!sourceFiles.length && (
+                    <>
+                      <br />
+                      만들어 둔 단어장(.xlsx)을 함께 올리면 표제어 선택 · 단어장 생성을 건너뛰고 바로 시험지를 만듭니다
+                    </>
+                  )}
                 </div>
               </div>
               {/* 드롭존 전체가 파일 선택 버튼이므로 클릭이 위로 번지지 않게 막는다 */}
@@ -322,69 +330,41 @@ export default function SetupPanel() {
           )}
         </div>
 
-        {/* 이미 만든 단어장이 있으면 ①②③ 을 건너뛴다 */}
-        <div className="setup-alt">
-          <span>이미 만들어 둔 단어장이 있나요?</span>
-          <input
-            ref={wordbookRef}
-            type="file"
-            accept=".xlsx"
-            hidden
-            onChange={(e) => {
-              handleWordbook(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
-          <button className="btn ghost sm" disabled={Boolean(busy)} onClick={() => wordbookRef.current?.click()}>
-            단어장 불러와서 시험지 만들기
-          </button>
-        </div>
+        {/* 단어장 파일 입력 — 아래 샛길 버튼과 화면 아래 시작 막대의 버튼이 함께 쓴다 */}
+        <input
+          ref={wordbookRef}
+          type="file"
+          accept=".xlsx"
+          hidden
+          onChange={(e) => {
+            handleWordbook(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+
+        {/*
+         * 이미 완성한 단어장이 있으면 ② ③ 을 건너뛴다. 지문을 넣기 전에는 드롭존 아래의 샛길로 두고,
+         * 지문을 넣은 뒤에는 화면 아래 시작 막대에 "표제어 선택 시작" 과 나란히 둔다 — 지문 다음의 갈림길이 거기다.
+         * 예전에는 지문을 넣은 뒤에도 여기 흐린 글 한 줄뿐이라, 파란 "표제어 선택 시작" 만 보였다.
+         */}
+        {!passages.length && (
+          <div className="setup-alt">
+            <span>이미 완성한 단어장이 있나요? 지문 없이도 시험지를 만들 수 있습니다.</span>
+            <button className="btn sm" disabled={Boolean(busy)} onClick={() => wordbookRef.current?.click()}>
+              완성된 단어장 불러오기
+            </button>
+          </div>
+        )}
 
         {error && <div className="error-box">{error}</div>}
 
         {/* 불러온 단어장 확인 */}
         {imported && (
-          <div className="panel">
-            <div className="panel-title">
-              불러온 단어장
-              <span className="count-pill">표제어 {imported.rows.length}개</span>
-            </div>
-            <div className="import-body">
-              <p className="hint">
-                {imported.name}
-                {imported.docTitle && ` · 제목 “${imported.docTitle}”`}
-                {imported.passages.length
-                  ? ` · 지문 ${imported.passages.length}개도 함께 들어 있습니다`
-                  : ' · 지문은 들어 있지 않습니다'}
-              </p>
-
-              {!imported.passages.length && (
-                <p className="hint">
-                  지문이 없어 PART IV 는 <strong>출처 문장 하나만</strong> 씁니다. 앞뒤 문장을 붙이지는 못하지만
-                  시험지는 그대로 만들어집니다.
-                </p>
-              )}
-
-              <ImportNotes warnings={imported.warnings} />
-
-              {comparison && <WorkCompare cmp={comparison} />}
-
-              <div className="import-actions">
-                {otherWork ? (
-                  <button className="btn danger" onClick={applyWordbook}>
-                    다른 작업으로 바꾸기
-                  </button>
-                ) : (
-                  <button className="btn primary" onClick={applyWordbook}>
-                    이 단어장으로 시험지 만들기 →
-                  </button>
-                )}
-                <button className={otherWork ? 'btn' : 'btn ghost'} onClick={() => setImported(null)}>
-                  취소
-                </button>
-              </div>
-            </div>
-          </div>
+          <WordbookImportPanel
+            imported={imported}
+            onCancel={() => setImported(null)}
+            passageHint="앞뒤 문장을 붙이려면 위에 지문 파일을 먼저 올리세요 — 이 창은 그대로 두어도 됩니다."
+          />
         )}
 
         {/* 2. PDF 변환 결과 확인 (특별 기능) */}
@@ -692,6 +672,15 @@ export default function SetupPanel() {
               지문 <strong>{passages.length}개</strong> · 표제어 <strong>{targetCount}개</strong> ·{' '}
               {mode === 'manual' ? '직접 선택' : 'AI 자동 추출'} · AI <strong>{aiLabel(model, effort)}</strong>
             </span>
+            {/* 지문 다음의 갈림길 — 완성한 단어장이 있으면 ② ③ 을 건너뛰고, 없으면 표제어를 고른다 */}
+            <button
+              className="btn cta sf-alt"
+              disabled={Boolean(busy)}
+              title="이미 완성한 단어장(.xlsx)을 불러오면 표제어 선택 · 단어장 생성을 건너뛰고 바로 시험지를 만듭니다"
+              onClick={() => wordbookRef.current?.click()}
+            >
+              완성된 단어장 불러오기
+            </button>
             <button className="btn primary cta" onClick={() => setStep('select')}>
               {mode === 'manual' ? '표제어 선택 시작' : 'AI 추출 화면으로'} →
             </button>

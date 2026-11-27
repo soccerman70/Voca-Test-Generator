@@ -134,6 +134,192 @@ export function uniqueHint(answer, rivals) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* PART III 파생어 문항 — 어미와 파생 방식                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 파생 어미를 **계열**로 묶는다.
+ *
+ * 글자 그대로 비교하면 assumption(-ption)과 evolution(-ution)이 다른 어미로 보인다.
+ * 하지만 학생 눈에는 둘 다 같은 -tion 명사화이고, 보기를 베끼는 것만으로 풀린다.
+ * 명세가 `assume : assumption = perceive : perception` 을 막는 이유가 이것이다.
+ * 그래서 철자가 아니라 파생 방식이 같은지를 본다.
+ *
+ * 앞에 놓인 것이 먼저 걸린다 — -ment 가 -ent 보다, -al 이 -ic 보다 앞이다
+ * (rhetorical 은 rhetoric 에 -al 을 붙인 말이라 archival 과 같은 계열이어야 한다).
+ */
+const FAMILY = [
+  [/(?:ation|ition|ution|ption|ction|sion|tion)$/, '-tion 명사화'],
+  [/(?:ability|ibility|ity|ety)$/, '-ity 명사화'],
+  [/(?:ancy|ency|ance|ence)$/, '-ance 명사화'],
+  [/ment$/, '-ment 명사화'],
+  [/ness$/, '-ness 명사화'],
+  // -ship · -hood · -dom 은 서로 다른 어미다. 예전에는 한 계열로 묶어 childhood : apprenticeship 이 "같은 어미" 로 걸렸다 —
+  // 베껴서는 풀리지 않는 문항이고, 걸리면 이제 다시 만들기까지 하므로 따로 둔다
+  [/ship$/, '-ship 명사화'],
+  [/hood$/, '-hood 명사화'],
+  [/dom$/, '-dom 명사화'],
+  [/ism$/, '-ism 명사화'],
+  [/(?:ician|ian)$/, '-ian 명사'],
+  [/(?:ist|er|or)$/, '행위자 명사'],
+  [/age$/, '-age 명사화'],
+  [/ure$/, '-ure 명사화'],
+  [/th$/, '-th 명사화'],
+  [/(?:able|ible)$/, '-able 형용사'],
+  [/ive$/, '-ive 형용사'],
+  [/(?:ial|ual|al)$/, '-al 파생'],
+  [/(?:ical|ic)$/, '-ic 형용사'],
+  [/(?:ious|eous|ous)$/, '-ous 형용사'],
+  [/ful$/, '-ful 형용사'],
+  [/less$/, '-less 형용사'],
+  [/(?:ary|ory)$/, '-ary 형용사'],
+  [/(?:ant|ent)$/, '-ant 파생'],
+  [/ish$/, '-ish 형용사'],
+  [/(?:ize|ise|ify|ate|en)$/, '동사화'],
+  [/(?:ally|ly)$/, '-ly 부사화'],
+  [/y$/, '-y 파생'],
+]
+
+const lower = (word) => String(word || '').toLowerCase().trim()
+
+/** 어근이 3자 미만으로 남으면 어미로 보지 않는다 (age 자체가 -age 가 되는 것을 막는다). */
+export function suffixOf(word) {
+  const w = lower(word)
+  for (const [re, family] of FAMILY) {
+    const m = w.match(re)
+    if (m && w.length - m[0].length >= 3) return family
+  }
+  return ''
+}
+
+/**
+ * from 에서 to 가 어떻게 만들어졌는지 — 어미를 붙였는지(+) 뗐는지(-), 어느 계열인지.
+ *   decide → decision  `+-tion 명사화`     archival → archive  `--al 파생`     rhetorical → rhetoric  `--al 파생`
+ *
+ * 두 낱말의 공통 앞부분을 떼고 남은 꼬리로 방향을 정한다. 묵음 e 하나만 남은 꼬리는 없는 것으로 본다
+ * (archival → archive 는 -al 을 뗀 것이지 e 를 붙인 것이 아니다). 계열은 긴 쪽 낱말의 어미로 본다.
+ * 계열을 모르는 어미는 꼬리 글자 그대로 쓴다. 같은 낱말이면 빈 문자열.
+ */
+export function derivationKind(from, to) {
+  const a = lower(from)
+  const b = lower(to)
+  if (!a || !b || a === b) return ''
+  let i = 0
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1
+  const tail = (w) => (w.slice(i) === 'e' ? '' : w.slice(i))
+  const cut = tail(a)
+  const added = tail(b)
+  return added.length >= cut.length ? `+${suffixOf(b) || `-${added}`}` : `-${suffixOf(a) || `-${cut}`}`
+}
+
+/**
+ * 한쪽이 다른 쪽에 어미만 붙이거나 뗀 꼴인지 — logical · logic, structural · structure (묵음 e · y 는 눈감는다).
+ * 어간까지 바뀌는 쌍(erosion · erode, angrily · anger)은 아니다. 그런 쌍은 방식을 베껴도 답이 나오지 않는다.
+ */
+export function affixOnly(x, y) {
+  const a = lower(x)
+  const b = lower(y)
+  if (!a || !b || a.length === b.length) return false
+  const [short, long] = a.length < b.length ? [a, b] : [b, a]
+  const stem = short.replace(/[ey]$/, '')
+  return stem.length >= 3 && long.startsWith(stem)
+}
+
+/** 파생 방식을 사람이 읽는 말로 — `+-tion 명사화` → "-tion 명사화 붙이기", `--al 파생` → "-al 파생 떼기" */
+export function kindLabel(kind) {
+  const k = String(kind || '')
+  return k ? `${k.slice(1)} ${k[0] === '+' ? '붙이기' : '떼기'}` : ''
+}
+
+/**
+ * 두 낱말의 끝이 같은지. 같으면 어떻게 같은지를 돌려준다 ("-tion 명사화" · "-ture 로 끝남"), 다르면 빈 문자열.
+ * 계열이 같거나(assumption · evolution), 계열을 모르더라도 끝 세 글자 이상이 같으면(culture · structure) 같은 끝이다.
+ */
+export function sameEnding(x, y) {
+  const a = lower(x)
+  const b = lower(y)
+  if (!a || !b || a === b) return ''
+  const family = suffixOf(a)
+  if (family && family === suffixOf(b)) return family
+  let n = 0
+  while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n += 1
+  // 한 낱말이 통째로 다른 낱말의 끝이면(act · react) 어미가 같은 것이 아니다
+  return n >= 3 && n < a.length && n < b.length ? `-${a.slice(-n)} 로 끝남` : ''
+}
+
+/**
+ * 표제어의 파생어 후보로 정답을 만들 때 나올 수 있는 파생 방식들.
+ * 단순 -ly 파생은 정답으로 쓰지 않으므로(checkIII), 다른 후보가 있으면 셈에서 뺀다.
+ * @param {string} headword
+ * @param {string[]} words 파생어 후보. `archive (명)` 처럼 품사가 붙어 있어도 된다
+ * @returns {Set<string>}
+ */
+export function answerKinds(headword, words) {
+  const list = (words || []).map((w) => String(w || '').replace(/\s*\([^)]*\)\s*$/, '').trim()).filter(Boolean)
+  const usable = list.filter((w) => !/ly$/i.test(w))
+  return new Set((usable.length ? usable : list).map((w) => derivationKind(headword, w)).filter(Boolean))
+}
+
+/** 두 표제어가 어느 후보를 골라도 같은 방식의 정답밖에 못 내는지 (둘 다 -al 을 떼는 말뿐일 때) */
+export const forcedSameKind = (a, b) => a.size === 1 && b.size === 1 && [...a][0] === [...b][0]
+
+/**
+ * PART III 파생어 문항의 가드레일 — `A : B = C : ___` 에서 보기를 베껴 풀리거나, 두 문항이 같은 유형이면 걸린다.
+ *
+ * 1. B 와 정답의 끝이 같다 — `assume : assumption = perceive : perception` (둘 다 -tion)
+ * 2. A → B 와 C → 정답이 같은 어미를 똑같이 붙이거나 뗀다 — `logical : logic = structural : structure`
+ *    (끝은 달라도 둘 다 -al 만 뗀다). 어미만 붙이거나 뗀 쌍(affixOnly)끼리만 본다 — 품사 관계가 같은 것은 문항의 조건이고,
+ *    어간까지 바뀌는 `angrily : anger = magnetically : magnetism` 은 방식을 베껴도 풀리지 않는다.
+ * 3. 두 파생어 문항의 정답이 같은 방식으로 만들어진다 — 16번 archival → archive, 17번 rhetorical → rhetoric
+ *    (완성반 Week 02 검수: "둘 다 형용사에서 -al 을 떼어 바탕 명사를 만드는 같은 유형"). 유형이 겹치는지를 보는 것이라
+ *    어간이 바뀌어도 같은 유형으로 친다 (erosion → erode, dissolution → dissolve 는 둘 다 -tion 명사에서 동사).
+ *
+ * 프롬프트로도 걸지만 AI 가 늘 지키지는 않는다. 받은 뒤 여기서 세고, 걸리면 걸린 내용을 알려 다시 만든다
+ * (quizClient). 3번은 표제어를 고르는 단계에서도 막는다(quizAllocate) — 후보가 그것뿐이면 다시 만들어도 같다.
+ *
+ * @param {Array} items PART III 결과의 문항
+ * @param {{derivative?: Array<{id, headword, derivatives: string[]}>}} [payload] 재료. 주면 3번이 다시 만들어 풀리는지 가린다
+ * @returns {Array<{ text: string, fixable: boolean }>} fixable — 같은 재료로 다시 만들면 풀릴 수 있다
+ */
+export function derivativeGuard(items, payload) {
+  const list = (items || [])
+    .map((it, index) => ({ it, no: 16 + index }))
+    .filter(({ it }) => it?.kind === 'derivative' && it.headword && it.answer)
+  const out = []
+
+  for (const { it } of list) {
+    const ending = sameEnding(it.right, it.answer)
+    const own = derivationKind(it.headword, it.answer)
+    if (ending) {
+      out.push({ fixable: true, text: `${it.headword} — 보기(${it.right})와 정답(${it.answer})이 둘 다 ${ending}` })
+    } else if (own && own === derivationKind(it.left, it.right) && affixOnly(it.left, it.right) && affixOnly(it.headword, it.answer)) {
+      out.push({
+        fixable: true,
+        text: `${it.headword} — 보기(${it.left} : ${it.right})와 정답(${it.headword} : ${it.answer})이 같은 방식(${kindLabel(own)})이라 베끼면 풀림`,
+      })
+    }
+  }
+
+  const candidates = new Map((payload?.derivative || []).map((p) => [String(p.id), answerKinds(p.headword, p.derivatives)]))
+  for (let i = 0; i < list.length; i += 1) {
+    for (let j = i + 1; j < list.length; j += 1) {
+      const a = list[i]
+      const b = list[j]
+      const kind = derivationKind(a.it.headword, a.it.answer)
+      if (!kind || kind !== derivationKind(b.it.headword, b.it.answer)) continue
+      const ka = candidates.get(String(a.it.id))
+      const kb = candidates.get(String(b.it.id))
+      out.push({
+        // 두 표제어의 후보가 그 방식뿐이면 다시 만들어도 같다 — 표제어를 바꿔야 한다(배정 다시 하기)
+        fixable: !(ka && kb && forcedSameKind(ka, kb)),
+        text: `${a.no}번 · ${b.no}번 — 두 파생어 문항이 같은 유형 (둘 다 ${kindLabel(kind)}: ${a.it.headword} → ${a.it.answer}, ${b.it.headword} → ${b.it.answer})`,
+      })
+    }
+  }
+  return out
+}
+
 /**
  * PART III 문항에서 인정하는 정답. 힌트로 여러 말이 인정되면 모두다 — `previous · prior · preceding`.
  * 예전 결과(accepted 없음)는 AI 정답 하나다.

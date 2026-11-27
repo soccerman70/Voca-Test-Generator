@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, DOC_TITLE_MAX } from '../store.js'
-import { allocate, verbForm, FORM_LABEL, PARTS, shortageAdvice } from '../lib/quizAllocate.js'
+import { allocate, allocateShuffled, verbForm, FORM_LABEL, PARTS, shortageAdvice } from '../lib/quizAllocate.js'
 import { buildPartI, buildPartIV, renderPartIVItem } from '../lib/quizBuild.js'
 import {
   generateQuizParts,
@@ -17,35 +17,35 @@ import { partThreeAnswers } from '../lib/quizRules.js'
 
 let quizSeq = 0
 
-/** allocate 결과 중 시험지마다 달라지는 것만. stats 는 배정과 상관없이 단어장에서 매번 계산한다. */
-function allocationOf(rows, seed) {
-  const { parts, shortages, ok, thirdDetail } = allocate(rows, { seed })
-  return { parts, shortages, ok, thirdDetail }
+/**
+ * 단어장을 섞어 배정한 결과 중 시험지마다 달라지는 것만 (뽑은 시드도). stats 는 배정과 상관없이 단어장에서 매번 계산한다.
+ * 이 화면은 배정을 언제나 여기로 만든다 — 섞지 않으면 문항이 단어장 앞쪽에서만 나온다 (allocateShuffled).
+ */
+function shuffledAllocation(rows) {
+  const { seed, parts, shortages, ok, thirdDetail } = allocateShuffled(rows)
+  return { seed, parts, shortages, ok, thirdDetail }
 }
 
-/** 배정 하나를 시험지로 감싼다. 시드가 없으면 단어장 순서대로 배정한다. */
-function makeQuiz(rows, seed, no) {
+/** 섞어 배정한 것 하나를 시험지로 감싼다. */
+function makeQuiz(rows, no) {
   return {
     id: `q${Date.now().toString(36)}${(quizSeq += 1).toString(36)}`,
     no,
-    seed,
     createdAt: Date.now(),
-    ...allocationOf(rows, seed),
+    ...shuffledAllocation(rows),
     context: {}, // 문항별 앞뒤 문장 수 { [rowId]: { before, after } }
     meanings: {}, // PART I 에서 좁혀 바꾼 뜻 { [rowId]: '차등적으로' } — 단어장 표는 그대로
     gen: null, // AI 가 만든 PART II · III · V · VI 와 PART I 점검
   }
 }
 
-const newSeed = () => Math.floor(Math.random() * 2 ** 31)
-
 export default function QuizPanel() {
   const { rows, quizzes, activeQuizId, quizBusy, addQuiz, removeQuiz, setActiveQuiz, setStep } = useStore()
 
-  // 시험지가 하나도 없으면 단어장 순서대로 배정한 첫 시험지를 만든다.
+  // 시험지가 하나도 없으면 첫 시험지를 만든다. 첫 시험지도 단어장을 섞은 뒤 배정한다.
   // StrictMode 는 effect 를 두 번 돌리므로 store 를 직접 보고 한 번만 더한다.
   useEffect(() => {
-    if (rows.length && !useStore.getState().quizzes.length) addQuiz(makeQuiz(rows, null, 1))
+    if (rows.length && !useStore.getState().quizzes.length) addQuiz(makeQuiz(rows, 1))
   }, [rows, quizzes.length, addQuiz])
 
   const quiz = quizzes.find((q) => q.id === activeQuizId) ?? quizzes[quizzes.length - 1]
@@ -184,9 +184,8 @@ function QuizBody({ quiz }) {
 
   /** 문항을 아직 안 만들었으면 이 시험지의 배정을 바꾸고, 만들었으면 새 시험지로 더한다. */
   const reallocate = () => {
-    const seed = newSeed()
-    if (gen) addQuiz(makeQuiz(rows, seed, Math.max(...quizzes.map((q) => q.no)) + 1))
-    else updateQuiz(quiz.id, { ...allocationOf(rows, seed), seed, context: {} })
+    if (gen) addQuiz(makeQuiz(rows, Math.max(...quizzes.map((q) => q.no)) + 1))
+    else updateQuiz(quiz.id, { ...shuffledAllocation(rows), context: {} })
   }
 
   // 화면에서 조절한 앞뒤 문장이 그대로 문서에 실려야 한다
@@ -363,7 +362,11 @@ function QuizBody({ quiz }) {
         <div className="quiz-body">
           <p className="hint" style={{ margin: 0 }}>
             조건이 까다로운 PART 부터 낱말을 나눠 담습니다. 같은 말은 형태만 달라도 한 시험지에 두 번 나오지
-            않습니다. {quiz.seed == null ? '단어장 순서대로 배정했습니다.' : '단어장 순서를 무작위로 섞어 배정했습니다.'}
+            않습니다.{' '}
+            {/* 시드가 없는 것은 첫 시험지를 섞지 않던 때(11/27 이전)에 만들어 보관된 시험지뿐이다 */}
+            {quiz.seed == null
+              ? '섞지 않고 단어장 순서대로 배정한 예전 시험지라 문항이 단어장 앞쪽에 몰려 있습니다. 다시 배정하면 섞어서 뽑습니다.'
+              : '단어장 순서를 무작위로 섞어 배정했습니다.'}
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>

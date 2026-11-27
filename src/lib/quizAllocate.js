@@ -13,6 +13,7 @@
 import { inflectionKey, findInflected, findWholeWord } from './duplicates.js'
 import { isPhrase } from './tokenize.js'
 import { hasQuestionBlank } from './passages.js'
+import { answerKinds, forcedSameKind } from './quizRules.js'
 
 /**
  * 그 표제어가 문장에 나오는지 — 굴절형까지(niche · niches), 불규칙형은 지문 형태(surface)로.
@@ -132,7 +133,7 @@ function shuffled(list, seed) {
  * @param {Array} rows 확정된 단어장
  * @param {{seed?: number}} [options] 시드가 있으면 후보 순서를 섞어 다른 배정을 낸다.
  *   규칙(까다로운 PART 먼저, 굴절형 중복 금지)은 그대로이고 앞에서부터 훑는 순서만 바뀐다.
- *   없으면 단어장 순서 그대로다.
+ *   없으면 단어장 순서 그대로다 — 통계(stats)와 점검용이다. 시험지는 allocateShuffled 로 만든다.
  * @returns {{parts, stats, shortages, ok}}
  */
 export function allocate(rows, { seed } = {}) {
@@ -167,7 +168,17 @@ export function allocate(rows, { seed } = {}) {
   parts.IV = takeDiverseVerbs(pool.filter(isQuizVerb), 5, ledger)
 
   // III — 파생 2 · 유의 1 · 반의 2. 세 갈래를 각각 채운다
-  const derivative = take((r) => countOf(r.derivatives) >= 1, 2)
+  // 파생어 두 문항은 같은 유형이 되지 않게 고른다 — 둘째는 첫째와 "어느 후보를 골라도 같은 방식" 인 말을 건너뛴다
+  // (완성반 Week 02 검수 16 · 17번: archival → archive, rhetorical → rhetoric — 둘 다 -al 을 떼는 후보뿐이었다).
+  // 그런 말밖에 없으면 그대로 채운다 — 문항 수가 먼저이고, 검사(derivativeGuard)가 짚는다
+  const hasDerivative = (r) => countOf(r.derivatives) >= 1
+  const kindsOf = (r) => answerKinds(r.headword, (r.derivatives || []).map((d) => d.word))
+  const derivative = take(hasDerivative, 1)
+  if (derivative.length) {
+    const firstKinds = kindsOf(derivative[0])
+    derivative.push(...take((r) => hasDerivative(r) && !forcedSameKind(firstKinds, kindsOf(r)), 1))
+    if (derivative.length < 2) derivative.push(...take(hasDerivative, 1))
+  }
   const synonym = take((r) => countOf(r.synonyms) >= 1, 1)
   const antonym = take((r) => countOf(r.antonyms) >= 1, 2)
   parts.III = { derivative, synonym, antonym, all: [...derivative, ...synonym, ...antonym] }
@@ -213,6 +224,25 @@ export function allocate(rows, { seed } = {}) {
       antonym: { got: antonym.length, need: 2 },
     },
   }
+}
+
+/**
+ * 시험지를 만들 때 쓰는 배정 — 단어장을 **반드시 섞은 뒤** 뽑는다.
+ *
+ * 섞지 않으면 여섯 PART 가 모두 단어장 앞에서부터 채워, 35문항이 앞 35줄 안팎에서 끝난다. 단어장 순서가 곧
+ * 지문 순서라 뒤쪽 지문은 한 문항도 나오지 않는다 (11/27 내려받기 폴더 단어장 21개로 잼 — 섞지 않으면 문항의
+ * 92% 가 단어장 앞 40% 에서 나오고 지문 18.5개 중 9.3개가 빠진다. 섞으면 5등분이 20% 씩이고 2.4개가 빠진다).
+ *
+ * 시드를 받지 않고 여기서 뽑는다 — 시험지를 만드는 쪽이 시드를 빠뜨려 섞지 않고 배정할 길을 두지 않는다.
+ * 뽑은 시드는 돌려준다. allocate(rows, { seed }) 에 넣으면 같은 배정이 다시 나온다.
+ *
+ * @param {Array} rows 확정된 단어장
+ * @param {() => number} [random] 0 이상 1 미만의 난수. 점검할 때만 바꿔 넣는다.
+ * @returns {{seed: number} & ReturnType<typeof allocate>}
+ */
+export function allocateShuffled(rows, random = Math.random) {
+  const seed = Math.floor(random() * 2 ** 31)
+  return { seed, ...allocate(rows, { seed }) }
 }
 
 /**

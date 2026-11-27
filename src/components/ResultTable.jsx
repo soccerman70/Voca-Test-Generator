@@ -8,6 +8,7 @@ import { COLUMNS, columnWidths, domMeasure, loadTableFonts } from '../lib/column
 import { headwordOverlaps } from '../lib/duplicates.js'
 import ImportNotes from './ImportNotes.jsx'
 import WorkCompare from './WorkCompare.jsx'
+import WordbookStart from './WordbookStart.jsx'
 
 export default function ResultTable() {
   const {
@@ -50,6 +51,9 @@ export default function ResultTable() {
   // 표가 들어갈 폭. 표가 화면보다 넓어지면 꺾여도 되는 칸(뜻 · 파생어 · 유의어 · 반의어)을 줄인다
   const wrapRef = useRef(null)
   const [available, setAvailable] = useState(Infinity)
+  // 표가 없으면 이 화면은 표 대신 단어장을 넣는 두 길을 보인다(WordbookStart) — 잴 표가 없다.
+  // 그 상태에서 표가 생기면(보관한 작업 되살리기) 그때 다시 재야 한다. 한 번만 재면 폭을 모르는 채로 남는다
+  const hasRows = rows.length > 0
   useLayoutEffect(() => {
     const el = wrapRef.current
     if (!el) return undefined
@@ -59,7 +63,7 @@ export default function ResultTable() {
     const observer = new ResizeObserver(read)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [])
+  }, [hasRows])
   const cols = useMemo(() => columnWidths(rows, measure, available), [rows, measure, available])
 
   /*
@@ -176,6 +180,10 @@ export default function ResultTable() {
     setAppliedName(imported.name)
     setImported(null)
   }
+
+  // 단어장이 아직 없으면 빈 표 대신 단어장이 생기는 두 길(불러오기 · 지문에서 새로 만들기)을 보인다.
+  // 마지막 줄을 방금 지운 경우는 되돌리기가 떠 있는 동안 표 화면에 머문다 — 화면이 바뀌면 되돌릴 길이 사라진다
+  if (!rows.length && !liveUndo) return <WordbookStart />
 
   return (
     <div className="result-view">

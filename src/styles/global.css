@@ -1037,6 +1037,113 @@ details.advanced[open] > summary {
   height: 48px;
 }
 
+/*
+ * 시작 막대의 둘째 길 — 완성한 단어장 불러오기. 파란 주 버튼(표제어 선택 시작)과 나란히 서되,
+ * 흰 면에 테두리만 둘러 둘 중 무엇이 기본인지는 그대로 읽히게 한다.
+ */
+.setup-footer .btn.sf-alt {
+  padding: 0 var(--s-lg);
+  background: var(--canvas);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.setup-footer .btn.sf-alt:hover:not(:disabled) {
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px var(--muted-soft);
+}
+
+/*
+ * ③ 단어장 화면 — 단어장이 아직 없을 때의 두 갈래 (WordbookStart).
+ * 두 장을 같은 크기로 나란히 놓아 "둘 중 하나" 로 읽히게 하고, 불러오기 쪽에만 드롭존과 같은
+ * 옅은 파랑 · 점선을 둘러 파일을 넣는 자리임을 알린다.
+ */
+.start-head h2 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.start-head p {
+  margin: var(--s-xs) 0 0;
+  color: var(--body);
+  font-size: 16px;
+  line-height: 1.6;
+  word-break: keep-all;
+}
+
+.start-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-lg);
+}
+
+.start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-sm);
+  padding: var(--s-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--canvas);
+}
+
+.start-card.pick {
+  border: 2px dashed rgba(0, 82, 255, 0.32);
+  background: rgba(0, 82, 255, 0.045);
+  transition: border-color 0.18s var(--ease-out), background 0.18s var(--ease-out);
+}
+
+.start-card.pick.over {
+  border-color: var(--primary);
+  background: rgba(0, 82, 255, 0.09);
+}
+
+.start-tag {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.start-card h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.start-card p {
+  margin: 0;
+  color: var(--body);
+  font-size: 15px;
+  line-height: 1.65;
+  word-break: keep-all;
+}
+
+.start-card p strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.start-card .start-note {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* 버튼은 카드 아래에 붙인다 — 글 길이가 달라도 두 장의 버튼이 같은 높이에 선다 */
+.start-card .btn {
+  margin-top: auto;
+}
+
+@media (max-width: 860px) {
+  .start-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .import-body {
   display: flex;
   flex-direction: column;
