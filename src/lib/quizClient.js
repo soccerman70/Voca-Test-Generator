@@ -366,6 +366,9 @@ function checkV(result, payload) {
     /*
      * 오답이 모두 반대 방향이면 쉬운 반대말을 지우고 남은 것을 다 고르면 풀린다(시험지 검수 06-30 · 07-26).
      * 버리는 오답(반대 방향 쉬운 말) 1개 이상, 근접 오답(같은 방향 · 비슷한 형태) 정확히 1개.
+     *
+     * 정답이 1개인 문항은 오답이 넷이라, 근접이 1개면 버림이 3개다 — 버림을 다 지우면 남은 둘에서 고르는 2지선다가 된다.
+     * 그런 문항은 버림을 많아야 2개로 하고 나머지를 근접 오답으로 채운다.
      */
     const roles = Array.isArray(it.roles) ? it.roles : []
     if (roles.length !== 5) {
@@ -377,7 +380,10 @@ function checkV(result, payload) {
       if (roles.some((r) => !CHOICE_ROLES.includes(r))) issues.push(`${no} — 모르는 선택지 표시(${roles.join('·')})`)
       if (!roles.includes('버림')) issues.push(`${no} — 버리는 오답이 없음`)
       const near = roles.filter((r) => r === '근접').length
-      if (near !== 1) issues.push(`${no} — 근접 오답이 ${near}개 (1개여야 함)`)
+      const dropped = roles.filter((r) => r === '버림').length
+      if (answers.length === 1) {
+        if (dropped > 2) issues.push(`${no} — 정답이 1개인데 버리는 오답이 ${dropped}개 (많아야 2개 — 지우면 2지선다)`)
+      } else if (near !== 1) issues.push(`${no} — 근접 오답이 ${near}개 (1개여야 함)`)
     }
 
     // 정답해설에 오답마다 틀린 이유를 한 마디씩 싣는다

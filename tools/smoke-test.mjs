@@ -824,13 +824,14 @@ const { buildPartIIIPrompt, buildPartVPrompt, buildPartVIPrompt } = await import
 const qItem = { id: 'q', headword: 'stretch', pos: '동', meaning: '늘이다' }
 const vPrompt = buildPartVPrompt({ items: [{ ...qItem, synonyms: ['extend', 'lengthen'], antonyms: ['shrink'] }] })
 check('PART V — 선택지 낱말은 고3 이내 · 수능을 넘는 말 목록이 실린다', vPrompt.includes('고3(수능) 수준 이내') && vPrompt.includes('mendicant') && !vPrompt.includes('고2'))
-// 시험지 검수: 오답이 모두 반대 방향이라 쉬운 반대말을 지우면 풀렸다 → 버리는 오답 1개 이상 + 근접 오답 정확히 1개
-check('PART V — 버리는 오답 1개 이상 · 근접 오답 정확히 1개 · 검수 예시가 실린다',
-  vPrompt.includes('문항마다 1개 이상') && vPrompt.includes('문항마다 정확히 1개') && vPrompt.includes('put off') && vPrompt.includes('"버림"'))
+// 시험지 검수: 오답이 모두 반대 방향이라 쉬운 반대말을 지우면 풀렸다 → 버리는 오답 1개 이상 + 근접 오답 1개 (정답이 1개인 문항은 아래 [26] (3))
+check('PART V — 버리는 오답 1개 이상 · 근접 오답(정답 2~3개 문항은 정확히 1개) · 검수 예시가 실린다',
+  vPrompt.includes('문항마다 1개 이상') && vPrompt.includes('정답이 2~3개인 문항은 정확히 1개') && vPrompt.includes('put off') && vPrompt.includes('"버림"'))
 check('PART V — 근접 오답은 같은 방향 · 비슷한 형태, 문맥 · 연어 · 사실관계로 틀림', vPrompt.includes('형태가 비슷하지만') && vPrompt.includes('사실관계'))
 check('PART V — 오답마다 틀린 이유(reasons)를 받는다', vPrompt.includes('"reasons"') && !vPrompt.includes('"wrongWhy"'))
 check('PART V — 고난도 1~2문항을 hard 로 받는다', vPrompt.includes('고난도 문항 1~2개') && vPrompt.includes('"hard"'))
-check('PART V — "쉬운 단어를 쓰지 마라" · "반대 방향 2개까지" 는 없다', !vPrompt.includes('쉬운 단어를 쓰지 마라') && !vPrompt.includes('많아야 2개'))
+// "반대 뜻 오답은 많아야 2개" 는 모든 문항에 걸던 옛 규칙이다. 지금의 "많아야 2개" 는 정답이 1개인 문항의 버리는 오답에만 건다
+check('PART V — "쉬운 단어를 쓰지 마라" · 모든 문항에 걸던 "반대 뜻 오답 2개까지" 는 없다', !vPrompt.includes('쉬운 단어를 쓰지 마라') && !vPrompt.includes('반대 뜻'))
 
 const { checkPart, answerCheckIssues } = await import('../src/lib/quizClient.js')
 const vItem = (roles, answers, hard = false) => ({
@@ -846,13 +847,13 @@ const vItem = (roles, answers, hard = false) => ({
 const goodV = { items: [
   vItem(['버림', '정답', '근접', '정답', '정답'], [2, 4, 5], true),
   vItem(['정답', '버림', '근접', '버림', '정답'], [1, 5]),
-  vItem(['버림', '정답', '버림', '근접', '버림'], [2]),
+  vItem(['버림', '정답', '근접', '근접', '버림'], [2]),
   vItem(['정답', '근접', '버림', '정답', '버림'], [1, 4]),
   vItem(['근접', '정답', '정답', '버림', '정답'], [2, 3, 5], true),
 ] }
 check('PART V 검사 — 버림 1+ · 근접 1 · 이유 · 점검 통과 · 고난도 2 이면 걸리지 않는다', checkPart('V', goodV).length === 0, checkPart('V', goodV).join(' · '))
-const allOpposite = { items: goodV.items.map((it, i) => (i === 2 ? { ...it, roles: ['버림', '정답', '버림', '버림', '버림'] } : it)) }
-check('PART V 검사 — 근접 오답이 없으면(모두 반대 방향) 짚는다', checkPart('V', allOpposite).some((x) => x.includes('28번 — 근접 오답이 0개')))
+const allOpposite = { items: goodV.items.map((it, i) => (i === 3 ? { ...it, roles: ['정답', '버림', '버림', '정답', '버림'] } : it)) }
+check('PART V 검사 — 근접 오답이 없으면(모두 반대 방향) 짚는다', checkPart('V', allOpposite).some((x) => x.includes('29번 — 근접 오답이 0개')))
 const twoNear = { items: goodV.items.map((it, i) => (i === 1 ? { ...it, roles: ['정답', '근접', '근접', '버림', '정답'] } : it)) }
 check('PART V 검사 — 근접 오답이 2개면 짚는다', checkPart('V', twoNear).some((x) => x.includes('27번 — 근접 오답이 2개')))
 const noReason = { items: goodV.items.map((it, i) => (i === 0 ? { ...it, reasons: ['', '', '이유', '', ''] } : it)) }
@@ -1131,13 +1132,14 @@ const AI_PATTERN = [[1, 3, 5], [2, 5], [1, 3, 5], [2, 5], [4]]
 const aiPartV = () => ({
   items: AI_PATTERN.map((answers, q) => {
     const isAnswer = (k) => answers.includes(k + 1)
-    const nearAt = [0, 1, 2, 3, 4].find((k) => !isAnswer(k))
+    // 정답이 1개인 문항은 근접 오답이 둘이다 (버리는 오답은 많아야 2개)
+    const nearAt = [0, 1, 2, 3, 4].filter((k) => !isAnswer(k)).slice(0, answers.length === 1 ? 2 : 1)
     return {
       id: `v${q}`,
       sentence: `Sentence ${q} ${'word '.repeat(24)}_______________ here.`,
       choices: [0, 1, 2, 3, 4].map((k) => `q${q}c${k}${isAnswer(k) ? 'A' : 'x'}`),
       answers,
-      roles: [0, 1, 2, 3, 4].map((k) => (isAnswer(k) ? '정답' : k === nearAt ? '근접' : '버림')),
+      roles: [0, 1, 2, 3, 4].map((k) => (isAnswer(k) ? '정답' : nearAt.includes(k) ? '근접' : '버림')),
       reasons: [0, 1, 2, 3, 4].map((k) => (isAnswer(k) ? '' : `이유 q${q}c${k}`)),
       hard: q === 0,
       clues: ['x', 'y'],
@@ -1611,7 +1613,8 @@ const fakeV = (payload) => ({
   items: payload.items.map((it, q) => {
     const right = [it.headword, ...it.synonyms].slice(0, [3, 2, 2, 2, 1][q % 5])
     const wrong = Array.from({ length: 5 - right.length }, (_, k) => `mis${'abcd'[k]}${it.headword.replace(/[^a-z]/g, '')}`)
-    const all = [...wrong.map((word, k) => ({ word, role: k === 0 ? '근접' : '버림' })), ...right.map((word) => ({ word, role: '정답' }))]
+    // 근접 오답은 1개, 정답이 1개인 문항은 2개 (버리는 오답은 많아야 2개)
+    const all = [...wrong.map((word, k) => ({ word, role: k < (right.length === 1 ? 2 : 1) ? '근접' : '버림' })), ...right.map((word) => ({ word, role: '정답' }))]
     const turned = [...all.slice(q % 5), ...all.slice(0, q % 5)]
     return {
       id: it.id,
@@ -1689,6 +1692,34 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (2) 재료가 없으면 건너뛴다`, taughtIssues(tainted).length === 0)
   const noSyn = { items: payload.items.map((it) => ({ ...it, synonyms: [] })) }
   check(`${n}줄 (2) 유의어 칸이 빈 표제어는 건너뛴다 — 프롬프트 줄도 없다`, taughtIssues(tainted, noSyn).length === 0 && !buildPartVPrompt(noSyn).includes('오답으로 쓰지 말 말:'))
+}
+
+// (3) PART V — 정답이 1개인 문항은 버리는 오답을 많아야 2개 (3개면 지우고 남은 둘에서 고르는 2지선다)
+const roleIssues = (result, payload) => checkPart('V', result, payload).filter((x) => /버리는 오답이|근접 오답이/.test(x))
+const countRole = (it, role) => it.roles.filter((r) => r === role).length
+/** 그 문항의 표시 가운데 from 하나를 to 로 바꾼 사본 */
+const reRole = (result, pick, from, to) => {
+  const copy = JSON.parse(JSON.stringify(result))
+  const it = copy.items.find(pick)
+  it.roles[it.roles.indexOf(from)] = to
+  return copy
+}
+for (const { n, book } of BOOKS) {
+  const payload = payloadsOf(allocate(book, { seed: n }).parts).V
+  const prompt3 = buildPartVPrompt(payload)
+  check(`${n}줄 (3) 프롬프트 — 정답 1개 문항은 버림 많아야 2개 · 근접 2개 이상`,
+    prompt3.includes('정답이 1개인 문항은 버리는 오답을 많아야 2개로 한다') && prompt3.includes('정답이 1개인 문항은 2개 이상') && prompt3.includes('2지선다'))
+  const made3 = fakeV(payload)
+  const single = (it) => it.answers.length === 1
+  const double = (it) => it.answers.length === 2
+  check(`${n}줄 (3) 정답 1개 문항이 버림 2 · 근접 2 면 걸리지 않는다`,
+    made3.items.filter(single).length === 1 && made3.items.filter(single).every((it) => countRole(it, '버림') === 2 && countRole(it, '근접') === 2) && roleIssues(made3, payload).length === 0,
+    roleIssues(made3, payload).join(' · '))
+  const threeDropped = roleIssues(reRole(made3, single, '근접', '버림'), payload)
+  check(`${n}줄 (3) 정답 1개 문항의 버림이 3개면 짚는다`, threeDropped.length === 1 && threeDropped[0].includes('정답이 1개인데 버리는 오답이 3개'), threeDropped.join(' · '))
+  check(`${n}줄 (3) 정답 1개 문항은 버림 1 · 근접 3 도 된다`, roleIssues(reRole(made3, single, '버림', '근접'), payload).length === 0)
+  const twoNear26 = roleIssues(reRole(made3, double, '버림', '근접'), payload)
+  check(`${n}줄 (3) 정답이 2~3개인 문항은 그대로 근접 1개 — 2개면 짚는다`, twoNear26.length === 1 && twoNear26[0].includes('근접 오답이 2개'), twoNear26.join(' · '))
 }
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
