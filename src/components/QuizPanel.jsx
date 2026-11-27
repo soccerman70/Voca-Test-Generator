@@ -416,7 +416,11 @@ function QuizBody({ quiz }) {
                       {q.prompt}
                       {meanings[q.rowId] && <span className="qa-note"> · 바꾼 뜻</span>}
                     </td>
-                    <td className="qa">{q.answer}</td>
+                    <td className="qa">
+                      {q.answer}
+                      {/* 자리 말(one's · oneself)이 든 표제어 — 지문에 나온 형태도 정답. 정답해설의 채점 참고에 실린다 */}
+                      {q.original && <span className="qa-note"> · 지문 원문 {q.original} 도 정답</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -1722,5 +1722,42 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (3) 정답이 2~3개인 문항은 그대로 근접 1개 — 2개면 짚는다`, twoNear26.length === 1 && twoNear26[0].includes('근접 오답이 2개'), twoNear26.join(' · '))
 }
 
+// (4) PART I 채점 참고 — 자리 말이 든 표제어는 지문에 나온 형태도 정답
+const { hasSlot, passageForm } = await import('../src/lib/quizRules.js')
+const { buildPartI: buildI26 } = await import('../src/lib/quizBuild.js')
+const formOf = (headword, sentence, surface) => passageForm({ headword, sentence, surface: surface ?? headword })
+check('(4) 자리 말을 알아본다', ["at one's disposal", 'pride oneself on', 'set A apart', "get on someone's nerves", 'too 형용사 to 동사원형'].every(hasSlot))
+check('(4) 자리 말이 아니다 — 관사 a · 보통 어구', !['a far cry from', 'one after another', 'end up -ing', 'opportunity cost', ''].some(hasSlot))
+check('(4) 소유격 자리 — 대명사', formOf("at one's disposal", 'She had every tool at her disposal.') === 'at her disposal', formOf("at one's disposal", 'She had every tool at her disposal.'))
+check('(4) 불규칙 변화(get · got)는 못 찾는다 — 못 찾으면 넣지 않는다', formOf("get on someone's nerves", "The noise got on Mina's nerves.") === '' && formOf("get on someone's nerves", "The noise gets on Mina's nerves.") === "gets on Mina's nerves")
+check("(4) 소유격 자리 — 's 로 끝나는 말", formOf("at one's disposal", "They put a car at the visitor's disposal.") === "at the visitor's disposal" || formOf("at one's disposal", "They put a car at Mina's disposal.") === "at Mina's disposal", formOf("at one's disposal", "They put a car at Mina's disposal."))
+check('(4) 재귀대명사 자리 · 굴절형', formOf('pride oneself on', 'He prides himself on his cooking.') === 'prides himself on', formOf('pride oneself on', 'He prides himself on his cooking.'))
+check('(4) 묵음 e 동사의 굴절형도 찾는다 (prided · depriving)',
+  formOf('pride oneself on', 'They prided themselves on it.') === 'prided themselves on' && formOf('deprive oneself of', 'People keep depriving themselves of sleep.') === 'depriving themselves of',
+  formOf('deprive oneself of', 'People keep depriving themselves of sleep.'))
+check('(4) 가운데 낀 "아무 말" 자리는 여러 낱말도 채운다', formOf('set A apart', 'Its colors set the old bridge apart from the rest.') === 'set the old bridge apart', formOf('set A apart', 'Its colors set the old bridge apart from the rest.'))
+check('(4) 끝이 "아무 말" 자리면 찾지 않는다 — 고를 때 저장한 형태가 있으면 그것을 쓴다',
+  formOf('regard A as B', 'They regard him as a hero.') === '' && formOf('regard A as B', 'They regard him as a hero.', 'regard him as a hero') === 'regard him as a hero')
+check('(4) 지문 형태가 표제어와 같거나, 출처 문장에 없거나, 출처 문장이 비면 넣지 않는다',
+  formOf("at one's disposal", "Use what is at one's disposal.") === '' && formOf("at one's disposal", 'Nothing here.') === '' && formOf("at one's disposal", '') === '')
+check('(4) 자리 말이 없는 표제어는 넣지 않는다 (굴절형이어도)', formOf('immerse', 'She was immersed in it.', 'immersed') === '')
+for (const { n, book } of BOOKS) {
+  const slotRows = book.filter((r) => hasSlot(r.headword))
+  check(`${n}줄 (4) 자리 말이 든 표제어 ${slotRows.length}개 — 지문 형태를 모두 찾는다`, slotRows.length >= 6 && slotRows.every((r) => passageForm(r) === r.surface), slotRows.map((r) => `${r.headword}→${passageForm(r)}`).slice(0, 2).join(' · '))
+  // 숨김 시트가 빠진 단어장 — 지문 속 형태(surface)가 표제어와 같다. 출처 문장에서 자리 말을 채워 찾는다
+  check(`${n}줄 (4) 고를 때 저장한 형태가 없어도 출처 문장에서 찾는다`, slotRows.every((r) => passageForm({ ...r, surface: r.headword }) === r.surface))
+  check(`${n}줄 (4) 출처 문장이 없는 줄은 건너뛴다`, slotRows.every((r) => passageForm({ ...r, sentence: '' }) === ''))
+  check(`${n}줄 (4) 자리 말이 없는 표제어 ${book.length - slotRows.length}개는 넣지 않는다`, book.filter((r) => !hasSlot(r.headword)).every((r) => passageForm(r) === ''))
+  // 섞어 배정한 PART I 에 자리 말 표제어가 든 시험지를 고른다
+  const seed4 = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((s) => allocate(book, { seed: s }).parts.I.some((r) => hasSlot(r.headword)))
+  const partI4 = buildI26(allocate(book, { seed: seed4 }).parts.I)
+  const withForm = partI4.filter((q) => q.original)
+  check(`${n}줄 (4) PART I 문항에 지문 형태가 실린다 (자리 말 표제어 ${withForm.length}개)`, withForm.length >= 1 && partI4.every((q) => Boolean(q.original) === hasSlot(q.answer)), withForm.map((q) => `${q.no} ${q.answer}→${q.original}`).join(' · '))
+  const text4 = await answerDocText({ partI: partI4 })
+  check(`${n}줄 (4) 정답해설 채점 참고 — "○○(지문 원문)도 정답"`, text4.includes('채점 참고') && withForm.every((q) => text4.includes(`${q.no}. ${q.answer} ${q.original}(지문 원문)도 정답`)), text4.slice(text4.indexOf('채점 참고'), text4.indexOf('채점 참고') + 120))
+  const none4 = await answerDocText({ partI: partI4.filter((q) => !q.original) })
+  check(`${n}줄 (4) 자리 말 표제어가 없으면 채점 참고도 없다`, !none4.includes('채점 참고') && !none4.includes('지문 원문'))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

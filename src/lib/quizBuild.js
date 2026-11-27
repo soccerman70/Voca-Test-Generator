@@ -10,6 +10,7 @@
 
 import { splitSentences, stripParagraphLabel, hasQuestionBlank, isSummarySentence } from './passages.js'
 import { verbForm } from './quizAllocate.js'
+import { passageForm } from './quizRules.js'
 
 export const BLANK = '_______________'
 
@@ -44,6 +45,9 @@ export function blankOut(sentence, surface) {
  *
  * @param {object} [meanings] 시험지에서 좁혀 바꾼 뜻 { [rowId]: '차등적으로' }. 단어장 뜻이 더 흔한 말(differently)에도
  *   들어맞을 때 PART I 점검이 제안하고 사람이 고른다. 단어장 표는 그대로다.
+ *
+ * original — 표제어에 자리 말(one's · oneself · A · B)이 있을 때, 지문에 실제로 나온 형태. 그렇게 쓴 답도 맞으므로
+ *   정답해설의 채점 참고에 싣는다. 자리 말이 없거나 출처 문장에서 찾지 못하면 빈 문자열이다 (passageForm).
  */
 export function buildPartI(rows, startNo = 1, meanings = {}) {
   return rows.map((row, i) => {
@@ -54,6 +58,7 @@ export function buildPartI(rows, startNo = 1, meanings = {}) {
       rowId: row.id,
       prompt: words >= 2 ? `${meaning} (${words})` : meaning,
       answer: row.headword,
+      original: passageForm(row),
       pos: row.pos,
       meaning,
       synonyms: (row.synonyms || []).map((s) => s.word).join(', '),

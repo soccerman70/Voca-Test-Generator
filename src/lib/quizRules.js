@@ -3,8 +3,9 @@
  * 프롬프트(server/quizPrompts.js)와 받은 뒤 검사(quizClient.js)가 같은 목록을 쓴다.
  */
 
-import { inflectionKey } from './duplicates.js'
+import { inflectionKey, silentEKey, findWholeWord } from './duplicates.js'
 import { splitSentences } from './passages.js'
+import { tokenize } from './tokenize.js'
 
 /**
  * PART V 선택지 난이도는 **고3(수능 준비 어휘)까지**다 — 사용자 결정 (Week 09 검수 뒤).
@@ -164,6 +165,94 @@ const wordsIn = (text) => String(text || '').trim().split(/\s+/).filter(Boolean)
 export function rivalSynonyms(row) {
   const n = wordsIn(row?.headword)
   return (row?.synonyms || []).filter((s) => wordsIn(s?.word) === n).length
+}
+
+/* ------------------------------------------------------------------ */
+/* PART I 채점 참고 — 자리 말이 든 표제어의 지문 원문 형태              */
+/* ------------------------------------------------------------------ */
+
+const POSSESSIVES = new Set(['my', 'your', 'his', 'her', 'its', 'our', 'their'])
+const REFLEXIVES = new Set(['myself', 'yourself', 'himself', 'herself', 'itself', 'ourselves', 'yourselves', 'themselves'])
+
+/**
+ * 표제어의 낱말이 자리 말이면 어떤 자리인지. 자리 말이 아니면 빈 문자열.
+ *   one's · someone's            → possessive (소유격 한 낱말 — your · her · anyone's)
+ *   oneself                      → reflexive  (재귀대명사 한 낱말)
+ *   someone · something · A · B  → any        (아무 말 — 여러 낱말일 수 있다). 한글 자리표시(형용사 · 동사원형)도 여기 든다
+ * A · B 는 대문자일 때만 자리 말이다. 표제어는 소문자로 적으므로 관사 a 와 갈린다.
+ */
+function slotOf(token) {
+  const text = String(token || '').replace(/’/g, "'")
+  const low = text.toLowerCase()
+  if (/^(?:one|someone|somebody)'s$/.test(low)) return 'possessive'
+  if (low === 'oneself') return 'reflexive'
+  if (/^(?:someone|somebody|something)$/.test(low) || /^[A-C]$/.test(text) || /[가-힣]/.test(text)) return 'any'
+  return ''
+}
+
+/** 표제어에 자리 말이 있는지 — hold one's ground · pride oneself on · set A apart */
+export const hasSlot = (headword) => String(headword || '').trim().split(/\s+/).some((w) => slotOf(w))
+
+/** "아무 말" 자리 하나에 들어가는 낱말 수의 상한 */
+const ANY_MAX = 4
+
+/**
+ * 자리 말을 채워 가며 표제어가 문장의 어디에 나오는지 찾는다. 찾으면 문장에 나온 그대로의 글, 없으면 빈 문자열.
+ * 자리 말이 아닌 낱말은 굴절형까지 같은 낱말로 본다 (불규칙 변화는 못 찾는다).
+ * 양끝이 "아무 말" 자리면 어디까지가 그 말인지 글자로 알 수 없어 찾지 않는다 — 잘린 글을 정답이라 싣는 것보다 안 싣는 편이 낫다.
+ */
+function fillSlots(headword, sentence) {
+  const parts = headword.split(/\s+/).map((text) => ({ text, slot: slotOf(text) }))
+  if (parts[0].slot === 'any' || parts[parts.length - 1].slot === 'any') return ''
+  const words = tokenize(sentence).filter((t) => t.isWord)
+  const fits = (part, word) => {
+    const w = word.toLowerCase().replace(/’/g, "'")
+    if (part.slot === 'possessive') return POSSESSIVES.has(w) || w.endsWith("'s")
+    if (part.slot === 'reflexive') return REFLEXIVES.has(w)
+    if (w === part.text.toLowerCase()) return true
+    // 굴절형 — 묵음 e 를 뗀 열쇠도 본다 (pride · prided, deprive · depriving). findInflected 와 같은 기준이다
+    const key = inflectionKey(part.text)
+    return Boolean(key) && [key, silentEKey(key)].includes(inflectionKey(word))
+  }
+  // p 번째 낱말부터 at 번째 문장 낱말에 맞춰 본다. 끝까지 맞으면 마지막으로 쓴 문장 낱말의 번호, 아니면 -1
+  const match = (p, at) => {
+    if (p === parts.length) return at - 1
+    if (at >= words.length) return -1
+    if (parts[p].slot !== 'any') return fits(parts[p], words[at].text) ? match(p + 1, at + 1) : -1
+    for (let n = 1; n <= ANY_MAX; n += 1) {
+      const end = match(p + 1, at + n)
+      if (end !== -1) return end
+    }
+    return -1
+  }
+  for (let start = 0; start < words.length; start += 1) {
+    const end = match(0, start)
+    if (end !== -1) return sentence.slice(words[start].start, words[end].end)
+  }
+  return ''
+}
+
+/**
+ * 자리 말이 든 표제어가 지문에서 실제로 쓰인 형태 — `hold one's ground` 가 지문에는 `hold their ground` 로 나온다.
+ *
+ * PART I 은 우리말을 보고 표제어를 쓰는 문항인데, 학생은 지문에서 채워진 형태로 익혔다. 그렇게 쓴 답도 맞다 —
+ * 정답해설의 채점 참고에 "○○(지문 원문)도 정답" 으로 싣는다.
+ *
+ * 1. 표제어를 고를 때 저장한 지문 속 형태(surface)가 표제어와 다르고 출처 문장에 그대로 있으면 그것이다
+ * 2. 없으면 출처 문장에서 자리 말을 채워 찾는다 — 숨김 시트가 빠진 단어장은 surface 가 표제어와 같다
+ * 자리 말이 없는 표제어, 출처 문장이 없는 줄, 찾지 못한 줄은 빈 문자열이다 (채점 참고에 넣지 않는다).
+ *
+ * @param {{headword, surface?, sentence?}} row 단어장의 줄
+ * @returns {string} 지문에 나온 그대로의 형태
+ */
+export function passageForm(row) {
+  const head = String(row?.headword || '').trim()
+  const sentence = String(row?.sentence || '')
+  if (!head || !sentence || !hasSlot(head)) return ''
+  const plain = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
+  const surface = String(row.surface || '').trim()
+  const found = (surface && plain(surface) !== plain(head) && findWholeWord(sentence, surface)) || fillSlots(head, sentence)
+  return found && plain(found) !== plain(head) ? found : ''
 }
 
 /* ------------------------------------------------------------------ */

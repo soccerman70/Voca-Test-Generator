@@ -529,22 +529,27 @@ function answerPartOne(partI) {
 /**
  * PART I 채점 참고 — 정답 말고도 그 우리말에 들어맞는 말이 있는 문항 (PART I 점검, partOneNotes).
  * 정답해설의 유의어 칸에 있는 말이 학생 답으로 나오면 맞다고 할지 정해 두어야 한다 (Week 03 검수 5 · 7번).
+ *
+ * 표제어에 자리 말(one's · oneself · A · B)이 있는 문항은 지문에 나온 형태도 정답이다 — 학생은 지문에서 그 형태로 익혔다.
+ * 코드가 출처 문장에서 찾은 것(partI 의 original)을 `hold their ground(지문 원문)도 정답` 으로 싣는다. PART I 점검 없이도 실린다.
  */
-function gradingNotes(notes) {
-  if (!notes?.length) return []
-  return [
-    para(ui('채점 참고', { size: PT(8.5), bold: true, color: NAVY }), { spacing: { before: 100, after: 30 } }),
-    ...notes.map((n) => {
+function gradingNotes(notes, partI = []) {
+  const line = (q, runs) =>
+    para([t(`${q.no}. ${q.answer}  `, { size: PT(9), bold: true }), ...runs], { indent: { left: 240 }, spacing: { after: 30 } })
+  const lines = [
+    ...(notes || []).map((n) => {
       const words = n.others.map((o) => o.word).join(' · ')
       const text = n.applied
         ? `뜻을 "${n.meaning}" 로 좁혔다 — ${words} 는 이 뜻에 맞지 않는다`
         : `${words} 도 "${n.meaning}" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것`
-      return para([t(`${n.no}. ${n.answer}  `, { size: PT(9), bold: true }), ui(text, { size: PT(9) })], {
-        indent: { left: 240 },
-        spacing: { after: 30 },
-      })
+      return { no: n.no, para: line(n, [ui(text, { size: PT(9) })]) }
     }),
-  ]
+    ...partI
+      .filter((q) => q.original)
+      .map((q) => ({ no: q.no, para: line(q, [t(q.original, { size: PT(9) }), ui('(지문 원문)도 정답', { size: PT(9) })]) })),
+  ].sort((a, b) => a.no - b.no)
+  if (!lines.length) return []
+  return [para(ui('채점 참고', { size: PT(8.5), bold: true, color: NAVY }), { spacing: { before: 100, after: 30 } }), ...lines.map((l) => l.para)]
 }
 
 export function buildAnswerDoc(data) {
@@ -556,7 +561,7 @@ export function buildAnswerDoc(data) {
       spacing: { after: 140 },
     }),
     ...answerPartOne(partI),
-    ...gradingNotes(partINotes),
+    ...gradingNotes(partINotes, partI),
   ]
 
   // PART II
