@@ -457,7 +457,8 @@ export default function SetupPanel() {
             <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <p className="hint" style={{ margin: 0 }}>
                 구글 문서, 또는 구글 드라이브에 올린 .docx · .pdf · .txt 파일의 링크를 붙여넣으세요. 공유 설정이{' '}
-                <strong>링크가 있는 모든 사용자</strong>여야 읽을 수 있습니다.
+                <strong>링크가 있는 모든 사용자</strong>여야 읽을 수 있습니다. 만들어 둔 단어장(.xlsx · 구글 시트)의
+                링크를 넣으면 단어장으로 읽습니다.
               </p>
               <input
                 type="url"
@@ -470,7 +471,7 @@ export default function SetupPanel() {
               />
               <div style={{ display: 'flex', gap: 8 }}>
                 <button className="btn primary" disabled={!linkDraft.trim() || Boolean(busy)} onClick={handleLink}>
-                  이 링크로 지문 만들기
+                  이 링크에서 불러오기
                 </button>
                 <button className="btn ghost" onClick={() => setLinkDraft(null)}>
                   취소

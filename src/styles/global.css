@@ -1138,6 +1138,18 @@ details.advanced[open] > summary {
   margin-top: auto;
 }
 
+/* 불러오기 카드의 버튼 둘(파일 · 구글 드라이브 링크). 줄이 아래에 붙고, 버튼은 줄 안에서 나란히 선다 */
+.start-card .start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+  margin-top: auto;
+}
+
+.start-card .start-actions .btn {
+  margin-top: 0;
+}
+
 @media (max-width: 860px) {
   .start-grid {
     grid-template-columns: 1fr;

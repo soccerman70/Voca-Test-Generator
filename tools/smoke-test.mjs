@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { splitPassages, splitSentences, sentenceAt } from '../src/lib/passages.js'
 import { tokenize, surfaceOf, locateSurface } from '../src/lib/tokenize.js'
 import { guessPos, guessLevel, summarize } from '../src/lib/posLite.js'
-import { parseGoogleLink, fileNameFrom, fileNameFor } from '../server/googleLink.js'
+import { parseGoogleLink, downloadUrls, fileNameFrom, fileNameFor } from '../server/googleLink.js'
 import { allocate, allocateShuffled, verbForm } from '../src/lib/quizAllocate.js'
 
 let failures = 0
@@ -388,9 +388,15 @@ check('구글 문서 — 앞뒤 공백', linkOf(`  https://docs.google.com/docum
 check('드라이브 파일 보기 링크', linkOf(`https://drive.google.com/file/d/${FILE_ID}/view?usp=sharing`) === fileLink)
 check('드라이브 open?id=', linkOf(`https://drive.google.com/open?id=${FILE_ID}`) === fileLink)
 check('드라이브 uc?id=', linkOf(`https://drive.google.com/uc?id=${FILE_ID}&export=download`) === fileLink)
-check('시트는 거절', parseGoogleLink(`https://docs.google.com/spreadsheets/d/${DOC_ID}/edit`) === null)
+// 단어장 — 드라이브에 올린 .xlsx 의 "링크 복사" 도, 구글 시트도 이 모양이다
+const sheetLink = JSON.stringify({ kind: 'sheet', id: DOC_ID })
+check('구글 시트 편집 링크', linkOf(`https://docs.google.com/spreadsheets/d/${DOC_ID}/edit?usp=sharing`) === sheetLink)
+check('드라이브에 올린 xlsx 의 링크 (rtpof)',
+  linkOf(`https://docs.google.com/spreadsheets/d/${DOC_ID}/edit?usp=drive_link&ouid=1&rtpof=true&sd=true`) === sheetLink)
+check('구글 시트 — 계정 번호 · 탭 번호', linkOf(`https://docs.google.com/spreadsheets/u/0/d/${DOC_ID}/edit#gid=0`) === sheetLink)
 check('슬라이드는 거절', parseGoogleLink(`https://docs.google.com/presentation/d/${DOC_ID}/edit`) === null)
 check("'웹에 게시' 링크는 거절", parseGoogleLink('https://docs.google.com/document/d/e/2PACX-1vT/pub') === null)
+check("시트의 '웹에 게시' 링크도 거절", parseGoogleLink('https://docs.google.com/spreadsheets/d/e/2PACX-1vT/pubhtml') === null)
 check('남의 주소는 거절', parseGoogleLink(`https://example.com/document/d/${DOC_ID}`) === null)
 check('id 에 섞인 이상한 문자는 거절', parseGoogleLink('https://drive.google.com/open?id=abc/../../etc') === null)
 check('주소가 아니면 거절', parseGoogleLink('그냥 글자') === null)
@@ -402,6 +408,20 @@ check('이름이 없으면 빈 문자열', fileNameFrom('') === '')
 check('확장자 없는 이름은 형식에서 붙인다', fileNameFor('file', 'attachment; filename="지문"', 'text/plain; charset=utf-8') === '지문.txt')
 check('이름 없는 구글 문서', fileNameFor('doc', '', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') === '구글 문서.docx')
 check('확장자 있으면 그대로', fileNameFor('file', 'attachment; filename="a.PDF"', 'application/octet-stream') === 'a.PDF')
+
+// 받아 볼 주소 — 시트 주소는 올린 xlsx 일 수도 구글 시트일 수도 있어 원본을 먼저, 안 되면 내보내기를 받아 본다
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+const urlsOf = (kind) => downloadUrls({ kind, id: FILE_ID })
+check('시트 주소는 원본 먼저, 다음에 xlsx 내보내기',
+  urlsOf('sheet').length === 2 &&
+    urlsOf('sheet')[0] === `https://drive.google.com/uc?export=download&id=${FILE_ID}` &&
+    urlsOf('sheet')[1] === `https://docs.google.com/spreadsheets/d/${FILE_ID}/export?format=xlsx`,
+  urlsOf('sheet').join(' → '))
+check('구글 문서는 docx 내보내기 하나', urlsOf('doc').join() === `https://docs.google.com/document/d/${FILE_ID}/export?format=docx`)
+check('드라이브 파일은 원본 하나', urlsOf('file').join() === urlsOf('sheet')[0])
+check('단어장 이름은 그대로', fileNameFor('sheet', 'attachment; filename="Week05 단어장.xlsx"', XLSX_TYPE) === 'Week05 단어장.xlsx')
+check('확장자 없는 단어장 이름은 형식에서 붙인다', fileNameFor('file', 'attachment; filename="단어장"', XLSX_TYPE) === '단어장.xlsx')
+check('이름 없는 구글 시트', fileNameFor('sheet', '', XLSX_TYPE) === '구글 시트.xlsx')
 
 /* 11. 시험지 배정 시드 ------------------------------------------ */
 console.log('\n[11] 시험지 배정 시드')

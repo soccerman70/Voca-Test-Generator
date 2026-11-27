@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useStore } from '../store.js'
 import { readWordbook } from '../lib/importXlsx.js'
+import { fetchGoogleFile } from '../lib/textExtract.js'
 import WordbookImportPanel from './WordbookImportPanel.jsx'
 
 /**
@@ -21,6 +22,7 @@ export default function WordbookStart() {
   const [reading, setReading] = useState(false)
   const [error, setError] = useState('')
   const [over, setOver] = useState(false)
+  const [linkDraft, setLinkDraft] = useState(null) // 구글 드라이브 링크 입력창 내용. null 이면 닫힌 상태
   const fileRef = useRef(null)
 
   const read = async (file) => {
@@ -39,6 +41,27 @@ export default function WordbookStart() {
     } finally {
       setReading(false)
     }
+  }
+
+  /**
+   * 구글 드라이브 링크의 단어장을 받아, 직접 고른 파일과 같은 길(read)로 넘긴다. ① 의 지문 링크와 같은 서버 길이다.
+   * 받지 못하면 입력창을 열어 둔다 — 링크나 공유 설정을 고쳐 다시 누른다.
+   */
+  const readLink = async () => {
+    setError('')
+    setImported(null)
+    let file
+    try {
+      setReading(true)
+      file = await fetchGoogleFile(linkDraft.trim())
+    } catch (err) {
+      setError(err.message)
+      return
+    } finally {
+      setReading(false)
+    }
+    setLinkDraft(null)
+    read(file)
   }
 
   return (
@@ -85,10 +108,16 @@ export default function WordbookStart() {
                 e.target.value = ''
               }}
             />
-            <button className="btn primary" disabled={reading} onClick={() => fileRef.current?.click()}>
-              {reading ? <span className="spinner" /> : null}
-              {reading ? '읽는 중…' : '단어장 파일 고르기'}
-            </button>
+            <div className="start-actions">
+              <button className="btn primary" disabled={reading} onClick={() => fileRef.current?.click()}>
+                {reading ? <span className="spinner" /> : null}
+                {reading ? '읽는 중…' : '단어장 파일 고르기'}
+              </button>
+              {/* 드라이브에 둔 단어장은 내려받지 않고 링크로 받는다 */}
+              <button className="btn" disabled={reading} onClick={() => setLinkDraft('')}>
+                구글 드라이브 링크로 불러오기
+              </button>
+            </div>
           </section>
 
           {/* 길 둘 — 지문에서 새로 만들기 */}
@@ -123,6 +152,36 @@ export default function WordbookStart() {
             )}
           </section>
         </div>
+
+        {/* 구글 드라이브 링크 입력 — ① 의 "구글 링크로 불러오기" 와 같은 모양 */}
+        {linkDraft !== null && (
+          <div className="panel link-panel">
+            <div className="panel-title">구글 드라이브 링크로 불러오기</div>
+            <div style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <p className="hint" style={{ margin: 0 }}>
+                구글 드라이브에 올린 단어장(.xlsx)의 링크를 붙여넣으세요. 구글 시트로 바꿔 둔 단어장은 엑셀로 내보내
+                받습니다. 공유 설정이 <strong>링크가 있는 모든 사용자</strong>여야 읽을 수 있습니다.
+              </p>
+              <input
+                type="url"
+                autoFocus
+                value={linkDraft}
+                onChange={(e) => setLinkDraft(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && linkDraft.trim() && !reading && readLink()}
+                placeholder="https://docs.google.com/spreadsheets/d/…"
+                spellCheck={false}
+              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn primary" disabled={!linkDraft.trim() || reading} onClick={readLink}>
+                  {reading ? '받는 중…' : '이 링크의 단어장 불러오기'}
+                </button>
+                <button className="btn ghost" onClick={() => setLinkDraft(null)}>
+                  취소
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {error && <div className="error-box">{error}</div>}
 

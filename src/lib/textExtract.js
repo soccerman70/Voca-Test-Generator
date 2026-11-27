@@ -96,9 +96,9 @@ export async function extractText(file, onProgress) {
 }
 
 /**
- * 구글 문서 · 드라이브 공개 링크 → File.
+ * 구글 문서 · 시트 · 드라이브 공개 링크 → File.
  * 브라우저는 구글에서 직접 받지 못해(CORS) dev 서버(/api/google)가 대신 받는다.
- * 돌려받은 File 은 직접 올린 파일과 똑같이 extractText 로 읽는다.
+ * 돌려받은 File 은 직접 올린 파일과 똑같이 읽는다 — 지문은 extractText, 단어장(.xlsx)은 readWordbook.
  */
 export async function fetchGoogleFile(link) {
   const res = await fetch(`/api/google?url=${encodeURIComponent(link)}`)
