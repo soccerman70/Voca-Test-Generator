@@ -1788,5 +1788,43 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (5) 모두 -ly 뿐이어도 시험지는 만들어진다`, SEEDS.slice(0, 50).every((seed) => allocate(allLy, { seed }).ok))
 }
 
+// (6) 배정 — 한 지문에서 뽑는 문항은 그 지문 표제어 수의 절반(올림)까지
+const { passageKey, passageCap, passageLoads } = await import('../src/lib/quizAllocate.js')
+check('(6) 상한은 표제어 수의 절반을 올린 값', [1, 2, 5, 6, 8].map(passageCap).join() === '1,1,3,3,4')
+check('(6) 지문 이름 — 출처 칸이 먼저, 없으면 지문 번호, 둘 다 없으면 모른다',
+  passageKey({ passageLabel: 'W4-1', passageNo: 1 }) === 'W4-1' && passageKey({ passageLabel: '', passageNo: 3 }) === '3' && passageKey({ passageNo: 3 }) === '3' && passageKey({}) === '' && passageKey(null) === '')
+const overCap = (rows, a) => passageLoads(rows, a.parts).filter((l) => l.drawn > l.cap)
+for (const { n, book } of BOOKS) {
+  let over = 0
+  let short = 0
+  for (const seed of SEEDS) {
+    const a = allocate(book, { seed })
+    if (!a.ok || picked(a).length !== 35) short += 1
+    if (overCap(book, a).length) over += 1
+  }
+  check(`${n}줄 (6) 어느 지문도 표제어의 절반을 넘겨 뽑지 않는다 (200번 배정, 35문항은 늘 채움)`, over === 0 && short === 0, `넘긴 시험지 ${over} · 못 채운 시험지 ${short}`)
+  const loads = passageLoads(book, allocate(book, { seed: n }).parts)
+  check(`${n}줄 (6) 지문별 수 — 지문 ${loads.length}개, 뽑은 수를 합치면 35`, loads.length === PASSAGE_SIZES[n].length && loads.reduce((s, l) => s + l.drawn, 0) === 35 && loads.map((l) => l.total).join() === PASSAGE_SIZES[n].join())
+
+  // 상한을 지키면 채울 수 없는 단어장 — 동사가 다섯뿐이고 모두 표제어 6개짜리 한 지문에 있다 (상한 3). PART IV 가 다섯을 채우려면 상한을 풀어야 한다
+  const verbIds = book.filter((r) => r.pos === '동').slice(0, 5).map((r) => r.id)
+  const mate = book.find((r) => r.pos === '명').id
+  const crowded = book.map((r) => {
+    if (verbIds.includes(r.id) || r.id === mate) return { ...r, passageNo: 99, passageLabel: 'W-99' }
+    return r.pos === '동' ? { ...r, pos: '명', surface: r.headword, sentence: `They saw ${r.headword} there.` } : r
+  })
+  const tight = SEEDS.slice(0, 50).map((seed) => allocate(crowded, { seed }))
+  check(`${n}줄 (6) 상한 때문에 문항을 못 채우면 상한을 푼다 — 동사 다섯이 한 지문에만 있어도 PART IV 5문항`,
+    tight.every((a) => a.ok && a.parts.IV.length === 5 && overCap(crowded, a).map((l) => l.passage).join() === 'W-99'),
+    JSON.stringify(overCap(crowded, tight[0])))
+
+  // 어느 지문인지 모르는 줄 — 그 규칙만 건너뛴다
+  const unknown = book.map((r) => ({ ...r, passageNo: undefined, passageLabel: undefined }))
+  check(`${n}줄 (6) 출처가 없는 단어장은 상한 없이 그대로 배정한다`, SEEDS.slice(0, 50).every((seed) => allocate(unknown, { seed }).ok) && passageLoads(unknown, allocate(unknown, { seed: 1 }).parts).length === 0)
+  // 한 지문에 모두 든 단어장 — 상한이 n/2 라 35문항에는 걸리지 않는다
+  const single = book.map((r) => ({ ...r, passageNo: 1, passageLabel: 'W-1' }))
+  check(`${n}줄 (6) 지문이 하나뿐이어도 시험지는 만들어진다`, SEEDS.slice(0, 50).every((seed) => allocate(single, { seed }).ok))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

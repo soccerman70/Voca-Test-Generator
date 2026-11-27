@@ -69,10 +69,15 @@ export const FORM_LABEL = {
  *
  * 한 문장에서 동사를 둘 고르면 한 문항의 문장이 다른 문항의 정답 형태를 그대로 보여준다.
  * 이미 뽑은 문항의 문장에 이 동사의 지문 형태가 있거나, 이 동사의 문장에 이미 뽑은 정답 형태가 있으면 건너뛴다.
+ *
+ * @param {object} [options]
+ * @param {(row) => boolean} [options.allowed] 뽑아도 되는 줄인지 (지문 상한). 안 되는 줄은 건너뛴다
+ * @param {(row) => void} [options.onPick] 뽑을 때마다 부른다 (지문별 수를 센다)
+ * @param {Array} [options.picked] 앞서 뽑아 둔 것. 주면 거기에 이어 담는다 — 상한을 풀고 모자란 만큼 더 뽑을 때
  */
-function takeDiverseVerbs(candidates, need, ledger) {
+function takeDiverseVerbs(candidates, need, ledger, { allowed = () => true, onPick = () => {}, picked = [] } = {}) {
   const showsForm = (sentence, row) => Boolean(row.surface && findWholeWord(String(sentence || ''), row.surface))
-  const clashes = (row, picked) => picked.some((p) => showsForm(p.sentence, row) || showsForm(row.sentence, p))
+  const clashes = (row, others) => others.some((p) => showsForm(p.sentence, row) || showsForm(row.sentence, p))
   const byForm = new Map()
   for (const row of candidates) {
     const form = verbForm(row.surface, row.headword)
@@ -80,7 +85,6 @@ function takeDiverseVerbs(candidates, need, ledger) {
     byForm.get(form).push(row)
   }
 
-  const picked = []
   while (picked.length < need) {
     let addedThisRound = false
     for (const list of byForm.values()) {
@@ -89,8 +93,10 @@ function takeDiverseVerbs(candidates, need, ledger) {
         const next = list.shift()
         const key = inflectionKey(next.headword)
         if (!key || ledger.has(key)) continue // 다른 형태로 이미 뽑힌 말
+        if (!allowed(next)) continue // 그 지문에서는 뽑을 만큼 뽑았다
         if (clashes(next, picked)) continue // 다른 문항 문장에 정답 형태가 드러난다
         ledger.add(key)
+        onPick(next)
         picked.push(next)
         addedThisRound = true
         break
@@ -99,6 +105,42 @@ function takeDiverseVerbs(candidates, need, ledger) {
     if (!addedThisRound) break
   }
   return picked
+}
+
+/**
+ * 그 줄이 나온 지문의 이름. 출처 칸(passageLabel)을 먼저 보고 없으면 지문 번호를 쓴다 — 지문에 잇지 못한 줄도
+ * 출처 칸은 남아 있다. 둘 다 없으면 빈 문자열이다 (어느 지문인지 모르는 줄에는 지문 상한을 걸지 않는다).
+ */
+export const passageKey = (row) => String(row?.passageLabel ?? '').trim() || String(row?.passageNo ?? '').trim()
+
+/** 한 지문에서 뽑는 문항 수의 상한 — 그 지문 표제어 수의 절반(올림). 한 지문의 낱말이 대부분 출제되는 것을 막는다 */
+export const passageCap = (headwords) => Math.ceil(headwords / 2)
+
+/**
+ * 지문마다 몇 문항을 뽑았는지 — 배정을 점검할 때 본다.
+ * @param {Array} rows 단어장 (출제 대상이 아닌 고유명사는 세지 않는다)
+ * @param {object} parts 배정 결과의 parts
+ * @returns {Array<{passage: string, total: number, cap: number, drawn: number}>} 지문 이름을 아는 줄만
+ */
+export function passageLoads(rows, parts) {
+  const loads = new Map()
+  const at = (row) => {
+    const passage = passageKey(row)
+    if (!passage) return null
+    if (!loads.has(passage)) loads.set(passage, { passage, total: 0, cap: 0, drawn: 0 })
+    return loads.get(passage)
+  }
+  for (const row of (rows || []).filter((r) => r.headword && !r.properNoun)) {
+    const load = at(row)
+    if (load) load.total += 1
+  }
+  for (const [key, list] of Object.entries(parts || {})) {
+    for (const row of key === 'III' ? list.all : list) {
+      const load = at(row)
+      if (load) load.drawn += 1
+    }
+  }
+  return [...loads.values()].map((l) => ({ ...l, cap: passageCap(l.total) }))
 }
 
 const isPhraseRow = (row) => row.pos === '구' || isPhrase(row.surface || row.headword)
@@ -143,19 +185,43 @@ export function allocate(rows, { seed } = {}) {
 
   const ledger = new Set()
 
+  /*
+   * 지문 상한 — 한 지문에서 뽑는 문항은 그 지문 표제어 수의 절반(올림)까지다 (여섯 PART 를 합쳐 센다).
+   * 섞어서 뽑아도 우연히 한 지문에 몰린다 — 표제어 6개인 지문에서 5문항이 나오면 그 지문만 외운 학생이 유리하다.
+   * 상한은 **문항 수를 못 채울 때만** 푼다: 뽑을 때마다 상한 안에서 선호를 끝까지 돌려 보고, 그래도 모자라면 상한 없이 다시 돈다.
+   * 어느 지문인지 모르는 줄(출처 칸도 지문 번호도 없음)에는 걸지 않는다.
+   */
+  const headwordsIn = new Map()
+  for (const row of usable) {
+    const passage = passageKey(row)
+    if (passage) headwordsIn.set(passage, (headwordsIn.get(passage) || 0) + 1)
+  }
+  const drawnFrom = new Map()
+  const underCap = (row) => {
+    const passage = passageKey(row)
+    return !passage || (drawnFrom.get(passage) || 0) < passageCap(headwordsIn.get(passage))
+  }
+  const countDraw = (row) => {
+    const passage = passageKey(row)
+    if (passage) drawnFrom.set(passage, (drawnFrom.get(passage) || 0) + 1)
+  }
+
   /**
    * 조건에 맞는 것을 need 개까지 고르고 대장에 올린다.
    * 이미 오른 말과 굴절형이 겹치면 건너뛴다 — 한 번의 선택 안에서도 마찬가지다.
    * (같은 표제어가 societies / society 처럼 두 줄로 들어와 있을 수 있다)
+   * capped 면 지문 상한에 닿은 지문의 줄은 건너뛴다.
    */
-  const take = (fits, need) => {
+  const take = (fits, need, capped) => {
     const picked = []
     for (const row of pool) {
       if (picked.length >= need) break
       if (!fits(row)) continue
+      if (capped && !underCap(row)) continue
       const key = inflectionKey(row.headword)
       if (!key || ledger.has(key)) continue
       ledger.add(key)
+      countDraw(row)
       picked.push(row)
     }
     return picked
@@ -164,14 +230,21 @@ export function allocate(rows, { seed } = {}) {
   /**
    * 조건(fits)에 맞는 말 가운데 선호(tiers)에 드는 것부터 고른다. 앞선 선호로 모자라면 다음 선호로 내려가고,
    * 끝까지 모자라면 조건만 맞는 말로 채운다 — 선호는 **미루는** 것이지 빼는 것이 아니다. 문항 수가 먼저다.
+   * capped 는 지문 상한을 지킬지다.
    */
-  const takeBy = (fits, tiers, need) => {
+  const takeTiers = (fits, tiers, need, capped) => {
     const picked = []
     for (const prefer of [...tiers, () => true]) {
       if (picked.length >= need) break
-      picked.push(...take((r) => fits(r) && prefer(r), need - picked.length))
+      picked.push(...take((r) => fits(r) && prefer(r), need - picked.length, capped))
     }
     return picked
+  }
+
+  /** 지문 상한 안에서 선호 순서대로 고르고, 그래도 모자라면 상한을 풀고 같은 순서로 채운다. */
+  const takeBy = (fits, tiers, need) => {
+    const picked = takeTiers(fits, tiers, need, true)
+    return [...picked, ...takeTiers(fits, tiers, need - picked.length, false)]
   }
   // 하이픈으로 이은 조어는 출처 문장 밖에서 뜻이 서지 않는다 — PART II(영영풀이) · VI(이야기)에서 뒤로 미룬다
   const plainWord = (r) => !isHyphenCompound(r.headword)
@@ -180,7 +253,10 @@ export function allocate(rows, { seed } = {}) {
 
   // IV — 동사. 어구는 형태 변형 문항에 맞지 않아 제외한다.
   // 출처 문장에 요약문 빈칸 (A)·(B) 가 남은 동사도 뺀다 — 문항에 빈칸이 둘 찍힌다 (Week 09 검수 24번)
-  parts.IV = takeDiverseVerbs(pool.filter(isQuizVerb), 5, ledger)
+  const verbs = pool.filter(isQuizVerb)
+  parts.IV = takeDiverseVerbs(verbs, 5, ledger, { allowed: underCap, onPick: countDraw })
+  // 지문 상한 안에서 다섯을 못 채웠으면 상한을 풀고 이어 뽑는다
+  if (parts.IV.length < 5) takeDiverseVerbs(verbs, 5, ledger, { onPick: countDraw, picked: parts.IV })
 
   // III — 파생 2 · 유의 1 · 반의 2. 세 갈래를 각각 채운다
   // 파생어 두 문항은 같은 유형이 되지 않게 고른다 — 둘째는 첫째와 "어느 후보를 골라도 같은 방식" 인 말을 건너뛴다
@@ -198,15 +274,15 @@ export function allocate(rows, { seed } = {}) {
     const differs = (r) => !forcedSameKind(firstKinds, kindsOf(r))
     derivative.push(...takeBy(hasDerivative, [(r) => beyondLy(r) && differs(r), beyondLy, differs], 1))
   }
-  const synonym = take((r) => countOf(r.synonyms) >= 1, 1)
-  const antonym = take((r) => countOf(r.antonyms) >= 1, 2)
+  const synonym = takeBy((r) => countOf(r.synonyms) >= 1, [], 1)
+  const antonym = takeBy((r) => countOf(r.antonyms) >= 1, [], 2)
   parts.III = { derivative, synonym, antonym, all: [...derivative, ...synonym, ...antonym] }
 
   // II — 품사로 답을 추론하지 못하도록 형용사·부사로 통일. 하이픈 조어는 미룬다 (풀 뜻이 지문 밖에 없다)
   parts.II = takeBy((r) => r.pos === '형' || r.pos === '부', [plainWord], 5)
 
   // V — 유의어 2개. 반의어 보유는 조건이 아니다 (오답은 밖에서 조달해도 된다)
-  parts.V = take((r) => countOf(r.synonyms) >= 2, 5)
+  parts.V = takeBy((r) => countOf(r.synonyms) >= 2, [], 5)
 
   // VI — 보기 낱말을 원형 그대로 넣으므로 어구는 뺀다. 하이픈 조어는 미룬다 (새 이야기에 넣을 자리가 없다)
   parts.VI = takeBy((r) => !isPhraseRow(r), [plainWord], 5)
@@ -227,10 +303,17 @@ export function allocate(rows, { seed } = {}) {
   const hidden = (r) => !ivSentences.some((s) => mentions(s, r))
   const narrow = [(r) => !countOf(r.synonyms), (r) => rivalSynonyms(r) === 0, (r) => rivalSynonyms(r) === 1]
   const narrowFirst = [...narrow.map((fits) => (r) => plainWord(r) && fits(r)), ...narrow]
-  const phrases = takeBy((r) => isPhraseRow(r) && hidden(r), narrowFirst, 4)
-  const rest = takeBy(hidden, narrowFirst, 10 - phrases.length)
-  const fill = takeBy(() => true, narrowFirst, 10 - phrases.length - rest.length)
-  parts.I = [...phrases, ...rest, ...fill]
+  //
+  // 지문 상한은 PART I 전체에 걸쳐 본다 — 어구 넷을 채우려고 상한을 풀지 않는다. 상한 안에서 어구 → 남은 말을 담고,
+  // 열을 못 채웠을 때만 상한을 풀어 같은 순서로 더 담는다. PART IV 문장에 나오는 말은 그 뒤다 (정답 노출이 지문 몰림보다 나쁘다)
+  const one = []
+  for (const capped of [true, false]) {
+    const phraseRoom = Math.min(10 - one.length, 4 - one.filter(isPhraseRow).length)
+    one.push(...takeTiers((r) => isPhraseRow(r) && hidden(r), narrowFirst, phraseRoom, capped))
+    one.push(...takeTiers(hidden, narrowFirst, 10 - one.length, capped))
+  }
+  one.push(...takeBy(() => true, narrowFirst, 10 - one.length))
+  parts.I = one
 
   const got = { ...parts, III: parts.III.all }
   const shortages = PARTS.filter((p) => countOf(got[p.key]) < p.need).map((p) => ({
