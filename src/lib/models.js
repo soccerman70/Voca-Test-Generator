@@ -26,13 +26,14 @@ export function upgradeModel(id) {
 /** claude -p --effort — 답하기 전에 얼마나 생각할지 */
 export const EFFORTS = [
   { id: 'low', label: 'low · 가장 빠름' },
-  { id: 'medium', label: 'medium · 기본' },
-  { id: 'high', label: 'high' },
+  { id: 'medium', label: 'medium' },
+  { id: 'high', label: 'high · 기본' },
   { id: 'xhigh', label: 'xhigh' },
   { id: 'max', label: 'max · 가장 느림' },
 ]
 
-export const DEFAULT_EFFORT = 'medium'
+/** 기본을 medium 에서 high 로 올렸다 (2026-11-28) */
+export const DEFAULT_EFFORT = 'high'
 
 export const isKnownEffort = (id) => EFFORTS.some((e) => e.id === id)
 
@@ -42,16 +43,29 @@ export const isKnownEffort = (id) => EFFORTS.some((e) => e.id === id)
  * 보통이 기본값(DEFAULT_MODEL · DEFAULT_EFFORT)과 같아야 처음 켠 화면에서 "보통"이 골라져 있다.
  */
 export const PRESETS = [
-  { id: 'fast', label: '빠르게', model: 'claude-sonnet-5-5', effort: 'low', note: 'Sonnet 5.5 · 짧게 생각합니다. 가장 빠릅니다.' },
+  { id: 'fast', label: '빠르게', model: 'claude-sonnet-5-5', effort: 'medium', note: 'Sonnet 5.5 · 가장 빠릅니다.' },
   { id: 'normal', label: '보통', model: DEFAULT_MODEL, effort: DEFAULT_EFFORT, note: 'Opus 5.5 · 기본값입니다.' },
   {
     id: 'careful',
     label: '꼼꼼하게',
     model: 'claude-opus-5-5',
-    effort: 'high',
+    effort: 'xhigh',
     note: 'Opus 5.5 · 더 오래 생각합니다. 가장 느립니다.',
   },
 ]
+
+/** 묶음마다 effort 를 한 단계씩 올리기 전(2026-11-28 이전)의 값 */
+const OLD_PRESET_EFFORT = { fast: 'low', normal: 'medium', careful: 'high' }
+
+/**
+ * 예전 묶음으로 저장된 effort 를 같은 이름의 지금 묶음 값으로 옮긴다.
+ * "보통" 을 쓰던 브라우저가 옛 값(medium)을 붙들고 있으면 기본값을 올려도 반영되지 않고,
+ * 화면에는 묶음에 없는 조합으로 찍힌다. 묶음에 없던 조합은 고급 설정에서 직접 고른 값이라 그대로 둔다.
+ */
+export function upgradePresetEffort(model, effort) {
+  const preset = PRESETS.find((p) => p.model === model && OLD_PRESET_EFFORT[p.id] === effort)
+  return preset ? preset.effort : effort
+}
 
 /** 지금 모델 · effort 가 어느 묶음과 같은지. 고급 설정에서 따로 골랐으면 null */
 export const presetOf = (model, effort) => PRESETS.find((p) => p.model === model && p.effort === effort) ?? null

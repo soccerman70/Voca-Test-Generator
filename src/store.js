@@ -7,7 +7,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { sentenceAt } from './lib/passages.js'
 import { guessPos, guessLevel } from './lib/posLite.js'
-import { DEFAULT_MODEL, DEFAULT_EFFORT, upgradeModel } from './lib/models.js'
+import { DEFAULT_MODEL, DEFAULT_EFFORT, upgradeModel, upgradePresetEffort } from './lib/models.js'
 import { headFromTitle, splitTitleHead } from './lib/exportDocx.js'
 
 let seq = 0
@@ -363,8 +363,10 @@ export const useStore = create(
       // 그 전에 저장된 파일 목록에는 둘 다 없어 "파일 빼기"가 빈 지문을 만든다.
       // v5 — 모델이 5.5 세대로 바뀌고 effort 가 생겼다. 저장된 옛 이름(claude-sonnet-5 등)은 선택 목록에 없어
       // 그대로 두면 화면에 엉뚱한 값이 찍히고 서버는 말없이 기본 모델로 돌린다. upgradeModel 로 옮기고
-      // (Opus 계열은 Opus 5.5, 나머지는 기본 Opus 5.5) effort 는 기본값(medium)으로 둔다.
-      version: 5,
+      // (Opus 계열은 Opus 5.5, 나머지는 기본 Opus 5.5) effort 는 기본값으로 둔다.
+      // v6 — 묶음마다 effort 를 한 단계씩 올렸다(빠르게 medium · 보통 high · 꼼꼼하게 xhigh). 옛 묶음 값으로 저장된
+      // 브라우저는 같은 이름의 지금 묶음으로 옮긴다. 고급 설정에서 따로 고른 조합은 그대로 둔다.
+      version: 6,
       migrate: (state, from) => {
         let next = from < 2 ? { ...state, model: initial.model } : state
         if (from < 4) {
@@ -379,6 +381,8 @@ export const useStore = create(
           }
         }
         if (from < 5) next = { ...next, model: upgradeModel(next.model), effort: initial.effort }
+        // v5 에서 온 것만 옮긴다 — 그보다 옛것은 바로 위에서 지금 기본값을 받았다 (또 옮기면 한 단계 더 올라간다)
+        else if (from < 6) next = { ...next, effort: upgradePresetEffort(next.model, next.effort) }
         return next
       },
       partialize: (s) => ({

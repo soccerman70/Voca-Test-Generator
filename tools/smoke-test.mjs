@@ -596,8 +596,19 @@ check('표가 있으면 표의 표제어로 견준다',
 
 /* 15. AI 작업 방식 · 모자란 PART 처방 ------------------------------- */
 console.log('\n[15] AI 작업 방식 묶음 · 모자란 PART 처방')
-const { PRESETS, presetOf, aiLabel, DEFAULT_MODEL: DM, DEFAULT_EFFORT: DE } = await import('../src/lib/models.js')
+const { PRESETS, presetOf, aiLabel, upgradePresetEffort, DEFAULT_MODEL: DM, DEFAULT_EFFORT: DE } = await import('../src/lib/models.js')
 check('기본값은 "보통"', presetOf(DM, DE)?.id === 'normal')
+const presetCombo = (id) => PRESETS.filter((p) => p.id === id).map((p) => `${p.model}/${p.effort}`).join()
+check('빠르게 Sonnet 5.5 · medium', presetCombo('fast') === 'claude-sonnet-5-5/medium', presetCombo('fast'))
+check('보통 Opus 5.5 · high', presetCombo('normal') === 'claude-opus-5-5/high', presetCombo('normal'))
+check('꼼꼼하게 Opus 5.5 · xhigh', presetCombo('careful') === 'claude-opus-5-5/xhigh', presetCombo('careful'))
+// 예전 묶음으로 저장된 값은 같은 이름의 지금 묶음으로 옮긴다
+check('옛 빠르게(low) → medium', upgradePresetEffort('claude-sonnet-5-5', 'low') === 'medium')
+check('옛 보통(medium) → high', upgradePresetEffort('claude-opus-5-5', 'medium') === 'high')
+check('옛 꼼꼼하게(high) → xhigh', upgradePresetEffort('claude-opus-5-5', 'high') === 'xhigh')
+check('직접 고른 조합은 그대로',
+  upgradePresetEffort('claude-opus-5-5', 'max') === 'max' && upgradePresetEffort('claude-opus-5-5', 'low') === 'low' &&
+    upgradePresetEffort('claude-sonnet-5-5', 'high') === 'high')
 check('묶음마다 서로 다른 조합', new Set(PRESETS.map((p) => `${p.model}/${p.effort}`)).size === PRESETS.length)
 check('묶음에 없는 조합은 null · 이름은 모델 · effort', presetOf('claude-opus-5-5', 'max') === null && aiLabel('claude-opus-5-5', 'max') === 'Opus 5.5 · max',
   aiLabel('claude-opus-5-5', 'max'))
