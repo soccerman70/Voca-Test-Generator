@@ -237,8 +237,16 @@ const wordsIn = (text) => String(text || '').trim().split(/\s+/).filter(Boolean)
  * 0 이면 단어장 안에는 겹칠 말이 없다 — 기회비용(opportunity cost)처럼 뜻이 하나로 좁혀지는 말이다.
  */
 export function rivalSynonyms(row) {
+  return rivalSynonymWords(row).length
+}
+
+/**
+ * 단어장 유의어 가운데 표제어와 낱말 수가 같은 말들 (rivalSynonyms 가 세는 것).
+ * 정답이 여러 낱말 어구인 PART I 문항에서는 이 말들을 채점 참고에 싣는다 — 괄호의 낱말 수까지 들어맞아 그 말도 답이 된다 (quizBuild · partOneNotes).
+ */
+export function rivalSynonymWords(row) {
   const n = wordsIn(row?.headword)
-  return (row?.synonyms || []).filter((s) => wordsIn(s?.word) === n).length
+  return (row?.synonyms || []).map((s) => String(s?.word || '').trim()).filter((word) => word && wordsIn(word) === n)
 }
 
 /* ------------------------------------------------------------------ */

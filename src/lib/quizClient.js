@@ -475,11 +475,19 @@ function checkIV(result, payload) {
 
 const CHECK = { I: checkI, II: checkII, III: checkIII, IV: checkIV, V: checkV, VI: checkVI }
 
+/** 코드가 채운 말(낱말 수가 같은 단어장 유의어)에 붙이는 이유 — 화면에서 그 말 옆에 보인다 */
+const RIVAL_WHY = '단어장 유의어 · 낱말 수가 같음'
+
 /**
  * PART I 에서 정답 말고도 학생이 쓸 만한 말이 있는 문항 (PART I 점검 결과 + 지금 문항).
  * - likely: 정답보다 흔하거나 쉬워 학생이 먼저 쓸 말이 있다 → 뜻을 좁히기를 권한다 (Week 03 7번 "다르게" → differently)
  * - 아니면 들어맞기는 하는 말이다 → 채점 기준을 정해 둔다 (Week 03 5번 "정서적인" → emotional)
  * 뜻을 바꿔도 점검 결과는 바꾸기 전 뜻에 대한 것이므로 applied 로 따로 알린다.
+ *
+ * **단어장 유의어가 낱말 수까지 들어맞는 어구 문항은 점검 결과와 상관없이 싣는다** (q.rivals — buildPartI).
+ * 정답이 여러 낱말 어구이고 단어장 유의어 가운데 낱말 수가 같은 말이 있으면, 학생이 그 말을 써도 틀렸다고 하기 어렵다.
+ * AI 점검은 이런 말을 빠뜨릴 때가 있어 코드가 채운다 — 점검이 없거나 실패한 시험지에도 실린다.
+ * 점검이 같은 말을 이미 올렸으면 한 번만 싣는다. 말마다 checked(점검이 올린 말인지)를 적어 둔다 — 좁힌 뜻은 점검이 올린 말을 보고 좁힌 것이다.
  *
  * @param {object} result PART I 점검 결과 { items: [{ id, others: [{word, likely, why}], prompt }] }
  * @param {Array} partI buildPartI 결과 (바꾼 뜻이 들어간 것)
@@ -493,7 +501,12 @@ export function partOneNotes(result, partI, meanings = {}) {
     const answerKey = inflectionKey(q.answer)
     const others = (Array.isArray(c?.others) ? c.others : [])
       .filter((o) => o && String(o.word || '').trim() && inflectionKey(o.word) !== answerKey)
-      .map((o) => ({ word: String(o.word).trim(), likely: o.likely === true, why: String(o.why || '') }))
+      .map((o) => ({ word: String(o.word).trim(), likely: o.likely === true, why: String(o.why || ''), checked: true }))
+    for (const word of q.rivals || []) {
+      const key = inflectionKey(word)
+      if (!key || key === answerKey || others.some((o) => inflectionKey(o.word) === key)) continue
+      others.push({ word, likely: false, why: RIVAL_WHY, checked: false })
+    }
     if (!others.length) continue
     notes.push({
       no: q.no,
@@ -502,7 +515,7 @@ export function partOneNotes(result, partI, meanings = {}) {
       meaning: q.meaning,
       others,
       likely: others.some((o) => o.likely),
-      suggestion: String(c.prompt || '').replace(/\s*\(\d+\)\s*$/, '').trim(),
+      suggestion: String(c?.prompt || '').replace(/\s*\(\d+\)\s*$/, '').trim(),
       applied: Boolean(meanings?.[q.rowId]),
     })
   }

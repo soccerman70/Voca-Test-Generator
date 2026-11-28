@@ -2304,5 +2304,80 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 — 출처가 없는 단어장은 이 규칙을 건너뛴다 (알릴 지문도 없다)`, SEEDS.slice(0, 30).every((seed) => allocate(unknownBook, { seed }).ok && missedPassages(unknownBook, allocate(unknownBook, { seed }).parts).length === 0))
 }
 
+/* 34. PART I 채점 참고 — 낱말 수가 같은 단어장 유의어 ----------------- */
+console.log('\n[34] PART I 채점 참고 — 단어장 유의어가 낱말 수까지 들어맞는 어구 문항을 빠뜨리지 않는다')
+const { rivalSynonymWords } = await import('../src/lib/quizRules.js')
+const phraseRow = (id, headword, meaning, ...synonyms) => ({ id, headword, pos: '구', meaning, synonyms: synonyms.map((word) => ({ word })) })
+check('낱말 수가 같은 단어장 유의어만 고른다',
+  rivalSynonymWords(phraseRow('p', 'zora up', '뜻', 'zorb over', 'zorc', 'zord in full', ' zore  down ')).join() === 'zorb over,zore  down' && rivalSynonymWords({ headword: 'zora' }).length === 0,
+  rivalSynonymWords(phraseRow('p', 'zora up', '뜻', 'zorb over', 'zorc', 'zord in full', ' zore  down ')).join())
+// 어구 둘(유의어가 낱말 수까지 같은 것 · 다른 것) · 한 낱말 둘(유의어가 있는 것 · 뜻이 쉼표로 둘인 것)
+const rivalRows = [
+  phraseRow('r1', 'zora up', '뜻 하나', 'zorb over', 'zorc down', 'zord'),
+  phraseRow('r2', 'zore up', '뜻 둘', 'zorf', 'zorg in full'),
+  { id: 'r3', headword: 'zorh', pos: '동', meaning: '뜻 셋, 뜻 넷', synonyms: [{ word: 'zori' }] },
+  phraseRow('r4', 'zorj up', '뜻 다섯', 'zork over'),
+]
+const rivalI = buildPartI(rivalRows)
+check('문항 재료 — 여러 낱말 정답에만 낱말 수가 같은 유의어를 싣는다 (한 낱말 정답은 싣지 않는다)',
+  rivalI.map((q) => q.rivals.join('+')).join('|') === 'zorb over+zorc down|||zork over', rivalI.map((q) => q.rivals.join('+')).join('|'))
+const wordsOfNote = (n) => n.others.map((o) => o.word).join(' · ')
+const noCheck = partOneNotes(undefined, rivalI)
+check('(가) AI 점검이 없어도 싣는다 — 어구 두 문항', noCheck.map((n) => `${n.no}:${wordsOfNote(n)}`).join('|') === '1:zorb over · zorc down|4:zork over', noCheck.map((n) => `${n.no}:${wordsOfNote(n)}`).join('|'))
+check('(가) 코드가 채운 말은 먼저 쓸 말(likely)이 아니고, 어디서 왔는지 적혀 있다', noCheck.every((n) => !n.likely && !n.suggestion && n.others.every((o) => o.checked === false && o.why.includes('단어장 유의어'))))
+check('(가) AI 점검이 실패했어도 싣는다', partOneNotes({ error: '시간 초과' }, rivalI).length === 2)
+// 점검이 한 말은 올리고(대소문자 · 굴절형이 달라도 같은 말) 한 말은 빠뜨렸다. 한 낱말 문항에는 점검만 말을 올린다
+const partCheck = { items: [
+  { id: 'r1', others: [{ word: 'Zorb overs', likely: false, why: '같은 뜻' }, { word: 'zorz out', likely: false, why: '흔히 씀' }], prompt: '' },
+  { id: 'r2', others: [], prompt: '' },
+  { id: 'r3', others: [{ word: 'zori', likely: false, why: '뜻 넷에 그대로' }], prompt: '' },
+  { id: 'r4', others: [], prompt: '' },
+] }
+const mergedNotes = partOneNotes(partCheck, rivalI)
+check('(가) 점검이 이미 올린 말은 한 번만 — 빠뜨린 말만 더한다', wordsOfNote(mergedNotes[0]) === 'Zorb overs · zorz out · zorc down' && mergedNotes[0].others.map((o) => o.checked).join() === 'true,true,false', wordsOfNote(mergedNotes[0]))
+check('(가) 점검이 아무것도 올리지 않은 어구 문항도 실린다 · 한 낱말 문항은 점검이 올린 것만', mergedNotes.map((n) => n.no).join() === '1,3,4' && wordsOfNote(mergedNotes[1]) === 'zori' && wordsOfNote(mergedNotes[2]) === 'zork over', mergedNotes.map((n) => `${n.no}:${wordsOfNote(n)}`).join('|'))
+const gradingOf = async (notes, partI = rivalI) => {
+  const text = await answerDocText({ partI, partINotes: notes })
+  return text.includes('채점 참고') ? text.slice(text.indexOf('채점 참고')) : ''
+}
+const countOf34 = (text, piece) => text.split(piece).length - 1
+const noCheckDoc = await gradingOf(noCheck)
+check('(가) 정답해설 — "○○ 도 뜻 에 들어맞는다 — 정답으로 인정할지 정해 둘 것"',
+  noCheckDoc.includes('1. zora up zorb over · zorc down 도 "뜻 하나" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것') && noCheckDoc.includes('4. zorj up zork over 도 "뜻 다섯" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것'), noCheckDoc.slice(0, 200))
+const mergedDoc = await gradingOf(mergedNotes)
+check('(가) 정답해설 — 점검이 올린 말과 한 줄에 모은다 (문항마다 한 줄)',
+  mergedDoc.includes('1. zora up Zorb overs · zorz out · zorc down 도 "뜻 하나" 에 들어맞는다') && countOf34(mergedDoc, '1. zora up') === 1 && countOf34(mergedDoc.toLowerCase(), 'zorb over') === 1, mergedDoc.slice(0, 200))
+check('(가) 단어장 유의어가 없는 어구 문항 · 낱말 수가 다른 유의어뿐인 문항은 채점 참고에 없다', !noCheckDoc.includes('zore up') && !noCheckDoc.includes('zorh'))
+// 뜻을 좁힌 문항 — 점검이 올린 말은 좁힌 뜻에 맞지 않고, 점검이 올리지 않은 단어장 유의어는 따로 알린다
+const narrowedI = buildPartI(rivalRows, 1, { r1: '좁힌 뜻' })
+const narrowedDoc = await gradingOf(partOneNotes(partCheck, narrowedI, { r1: '좁힌 뜻' }), narrowedI)
+check('(가) 뜻을 좁힌 문항 — 점검이 올린 말은 "맞지 않는다", 빠뜨린 단어장 유의어는 "들어맞는다" 로 따로',
+  narrowedDoc.includes('1. zora up 뜻을 "좁힌 뜻" 로 좁혔다 — Zorb overs · zorz out 는 이 뜻에 맞지 않는다') && narrowedDoc.includes('1. zora up zorc down 도 "좁힌 뜻" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것'), narrowedDoc.slice(0, 260))
+const onlyRivalDoc = await gradingOf(partOneNotes(undefined, narrowedI, { r1: '좁힌 뜻' }), narrowedI)
+check('(가) 뜻을 좁혔는데 점검이 올린 말이 없으면 빈 "좁혔다" 줄을 만들지 않는다', !onlyRivalDoc.includes('좁혔다') && onlyRivalDoc.includes('1. zora up zorb over · zorc down 도 "좁힌 뜻" 에 들어맞는다'), onlyRivalDoc.slice(0, 200))
+// (나) 점검 프롬프트 — 뜻이 쉼표로 여럿이면 뜻마다 따로, 한 뜻에 들어맞는 단어장 유의어는 반드시
+const multiPrompt = buildPartICheckPrompt({ items: payloadsOf({ ...plain.parts, I: rivalRows }).I.items })
+check('(나) 프롬프트 — 뜻이 쉼표로 여럿이면 뜻마다 따로 본다', multiPrompt.includes('우리말 뜻이 쉼표로 여럿이면 뜻마다 따로 본다') && multiPrompt.includes('한 뜻에 그대로 들어맞고 낱말 수도 정답과 같으면** others 에 반드시 적는다'))
+check('(나) 프롬프트 — 문항마다 우리말 뜻(쉼표째) · 정답 · 단어장 유의어가 실린다', multiPrompt.includes('우리말: 뜻 셋, 뜻 넷  → 정답 zorh (동)  · 단어장 유의어: zori') && multiPrompt.includes('우리말: 뜻 하나 (2)  → 정답 zora up (구)  · 단어장 유의어: zorb over, zorc down, zord'))
+check('(가)(나) 검수에서 걸린 낱말은 프롬프트에 없다', !/culminat|conclude|choral|ensemble|at large|in general/i.test(multiPrompt))
+// 80줄 · 100줄 단어장 — 어구마다 낱말 수가 같은 유의어를 달아 PART I 에 그런 문항이 들게 한다
+const twinOf = (headword) => headword.split(' ').map((w, k) => (k === 0 ? `${w}x` : w)).join(' ')
+for (const { n, book } of BOOKS) {
+  const rivalBook = book.map((r) => (r.pos === '구' ? { ...r, synonyms: [{ word: twinOf(r.headword) }, { word: 'solo' }] } : r))
+  const a = allocate(rivalBook, { seed: n })
+  const partI34 = buildPartI(a.parts.I)
+  const withRival = partI34.filter((q) => q.rivals.length)
+  check(`${n}줄 — PART I 어구 문항 ${withRival.length}개에 낱말 수가 같은 단어장 유의어`, a.ok && withRival.length >= 1 && withRival.every((q) => q.answer.includes(' ') && q.rivals.join() === twinOf(q.answer)) && partI34.filter((q) => !q.answer.includes(' ')).every((q) => q.rivals.length === 0))
+  const doc34 = await gradingOf(partOneNotes(undefined, partI34), partI34)
+  check(`${n}줄 — 점검 없이도 채점 참고에 문항마다 한 줄`, withRival.every((q) => countOf34(doc34, `${q.no}. ${q.answer} ${twinOf(q.answer)} 도 "${q.meaning}" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것`) === 1), doc34.slice(0, 160))
+  // 점검이 그 말을 모두 올린 경우 — 그대로 한 줄
+  const raised = { items: partI34.map((q) => ({ id: q.rowId, others: q.rivals.map((word) => ({ word, likely: false, why: '같은 뜻' })), prompt: '' })) }
+  const doc34b = await gradingOf(partOneNotes(raised, partI34), partI34)
+  check(`${n}줄 — 점검이 같은 말을 올렸으면 한 줄만`, withRival.every((q) => countOf34(doc34b, twinOf(q.answer)) === 1) && partOneNotes(raised, partI34).every((note) => note.others.every((o) => o.checked)))
+  // 생성 흐름 — PART I 점검 응답이 비어도 시험지는 만들어지고(새 호출 없음), 채점 참고는 화면이 partOneNotes 로 만든다
+  const flow34 = await withFetch([{ items: partI34.map((q) => ({ id: q.rowId, others: [], prompt: '' })) }], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['I'] }))
+  check(`${n}줄 — 생성: PART I 점검 호출은 한 번 그대로, 점검이 빈손이어도 채점 참고에 ${withRival.length}문항`, flow34.sent.length === 1 && flow34.sent[0].part === 'I' && partOneNotes(flow34.out.byPart.I.result, partI34).length === withRival.length, `호출 ${flow34.sent.length}`)
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

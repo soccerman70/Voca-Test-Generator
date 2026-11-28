@@ -825,69 +825,75 @@ function PartBody({ partKey, result, choices }) {
  * 흔한 말이 먼저 떠오르면(다르게 → differently) 좁힌 뜻을 제안하고 한 번에 바꾼다. 바꾼 뜻은 이 시험지에만 쓰이고
  * 단어장 표는 그대로다 — 표를 고치면 만든 시험지가 지워지기 때문이다.
  * 들어맞기만 하는 말이면(정서적인 → emotional) 채점 기준을 정하라고 알린다. 둘 다 정답해설에 채점 참고로 실린다.
+ * 정답이 여러 낱말 어구이고 단어장 유의어 가운데 낱말 수가 같은 말이 있으면, 점검이 올리지 않았어도(점검 전 · 실패여도) 여기에 뜬다.
  */
 function PartOneChecks({ data, hasGen, notes, busy, onCheck, onApply }) {
-  if (!hasGen) {
-    return <p className="hint p1-check">문항을 만들 때 우리말 뜻이 다른 낱말로도 읽히는지 함께 점검합니다.</p>
-  }
-  if (!data || data.error) {
-    return (
-      <p className="hint p1-check">
-        {data?.error ? `PART I 점검 실패 — ${data.error} ` : '이 시험지는 PART I 점검 없이 만들었습니다. '}
-        <button className="btn sm" onClick={onCheck} disabled={busy}>
-          PART I 점검
-        </button>
-      </p>
-    )
-  }
+  // 점검을 아직 안 했거나 못 한 시험지 — 그 사실을 한 줄로 알린다. 낱말 수가 같은 단어장 유의어는 점검 없이도 아래에 뜬다
+  const status = !hasGen ? (
+    <p className="hint p1-check">문항을 만들 때 우리말 뜻이 다른 낱말로도 읽히는지 함께 점검합니다.</p>
+  ) : !data || data.error ? (
+    <p className="hint p1-check">
+      {data?.error ? `PART I 점검 실패 — ${data.error} ` : '이 시험지는 PART I 점검 없이 만들었습니다. '}
+      <button className="btn sm" onClick={onCheck} disabled={busy}>
+        PART I 점검
+      </button>
+    </p>
+  ) : null
   if (!notes.length) {
-    return <p className="hint p1-check">PART I 점검 — 다른 낱말로 읽힐 문항이 없습니다.</p>
+    return status || <p className="hint p1-check">PART I 점검 — 다른 낱말로 읽힐 문항이 없습니다.</p>
   }
 
   return (
-    <div className="notice-box p1-check">
-      <strong>다른 낱말로도 쓸 수 있는 문항 {notes.length}개</strong>
-      <ul className="p1-list">
-        {notes.map((n) => {
-          const words = n.others.map((o) => `${o.word}${o.why ? ` (${o.why})` : ''}`).join(' · ')
-          return (
-            <li key={n.rowId}>
-              <b>{n.no}번</b> {n.answer} —{' '}
-              {n.applied ? (
-                <>
-                  뜻을 &ldquo;{n.meaning}&rdquo; 로 바꿨습니다.{' '}
-                  <button className="btn ghost sm" onClick={() => onApply(n.rowId, null)}>
-                    단어장 뜻으로 되돌리기
-                  </button>
-                </>
-              ) : n.likely ? (
-                <>
-                  &ldquo;{n.meaning}&rdquo; 을 보고 {words} 를 먼저 쓸 수 있습니다.
-                  {n.suggestion ? (
-                    <>
-                      {' '}
-                      <button className="btn sm" onClick={() => onApply(n.rowId, n.suggestion)}>
-                        &ldquo;{n.suggestion}&rdquo; 로 바꾸기
-                      </button>
-                    </>
-                  ) : (
-                    ' 단어장 뜻을 고치거나 채점 기준을 정해 두세요.'
-                  )}
-                </>
-              ) : (
-                <>
-                  {words} 도 &ldquo;{n.meaning}&rdquo; 에 들어맞습니다. 정답으로 인정할지 채점 기준을 정해 두세요.
-                </>
-              )}
-            </li>
-          )
-        })}
-      </ul>
-      <span className="hint">
-        정답해설에 채점 참고로 함께 실립니다. 바꾼 뜻은 이 시험지에만 쓰입니다 — 다음 시험지에도 이어지게 하려면 엑셀에서
-        단어장 뜻을 &ldquo;차등적으로, 다르게&rdquo; 처럼 고쳐 두세요.
-      </span>
-    </div>
+    <>
+      {status}
+      <div className="notice-box p1-check">
+        <strong>다른 낱말로도 쓸 수 있는 문항 {notes.length}개</strong>
+        <ul className="p1-list">
+          {notes.map((n) => {
+            const listed = (list) => list.map((o) => `${o.word}${o.why ? ` (${o.why})` : ''}`).join(' · ')
+            const words = listed(n.others)
+            // 뜻을 좁힌 문항에서 점검이 올리지 않은 단어장 유의어 — 좁힌 뜻에도 들어맞을 수 있다
+            const stillFit = n.others.filter((o) => o.checked === false)
+            return (
+              <li key={n.rowId}>
+                <b>{n.no}번</b> {n.answer} —{' '}
+                {n.applied ? (
+                  <>
+                    뜻을 &ldquo;{n.meaning}&rdquo; 로 바꿨습니다.{' '}
+                    <button className="btn ghost sm" onClick={() => onApply(n.rowId, null)}>
+                      단어장 뜻으로 되돌리기
+                    </button>
+                    {stillFit.length > 0 && ` ${listed(stillFit)} 도 들어맞을 수 있습니다 — 채점 기준을 정해 두세요.`}
+                  </>
+                ) : n.likely ? (
+                  <>
+                    &ldquo;{n.meaning}&rdquo; 을 보고 {words} 를 먼저 쓸 수 있습니다.
+                    {n.suggestion ? (
+                      <>
+                        {' '}
+                        <button className="btn sm" onClick={() => onApply(n.rowId, n.suggestion)}>
+                          &ldquo;{n.suggestion}&rdquo; 로 바꾸기
+                        </button>
+                      </>
+                    ) : (
+                      ' 단어장 뜻을 고치거나 채점 기준을 정해 두세요.'
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {words} 도 &ldquo;{n.meaning}&rdquo; 에 들어맞습니다. 정답으로 인정할지 채점 기준을 정해 두세요.
+                  </>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+        <span className="hint">
+          정답해설에 채점 참고로 함께 실립니다. 바꾼 뜻은 이 시험지에만 쓰입니다 — 다음 시험지에도 이어지게 하려면 엑셀에서
+          단어장 뜻을 &ldquo;차등적으로, 다르게&rdquo; 처럼 고쳐 두세요.
+        </span>
+      </div>
+    </>
   )
 }
 

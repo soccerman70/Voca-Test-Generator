@@ -569,17 +569,24 @@ function answerPartOne(partI) {
  *
  * 표제어에 자리 말(one's · oneself · A · B)이 있는 문항은 지문에 나온 형태도 정답이다 — 학생은 지문에서 그 형태로 익혔다.
  * 코드가 출처 문장에서 찾은 것(partI 의 original)을 `hold their ground(지문 원문)도 정답` 으로 싣는다. PART I 점검 없이도 실린다.
+ *
+ * 들어맞는 말은 문항마다 한 줄에 모은다 — PART I 점검이 올린 말과, 코드가 채운 말(낱말 수가 같은 단어장 유의어 · checked 가 false)을 함께.
+ * 뜻을 좁힌 문항은 점검이 올린 말만 "이 뜻에 맞지 않는다" 고 적는다. 점검이 올리지 않은 단어장 유의어는 좁힌 뜻에도 들어맞을 수 있어 따로 싣는다.
  */
 function gradingNotes(notes, partI = []) {
   const line = (q, runs) =>
     para([t(`${q.no}. ${q.answer}  `, { size: PT(9), bold: true }), ...runs], { indent: { left: 240 }, spacing: { after: 30 } })
+  const join = (list) => list.map((o) => o.word).join(' · ')
   const lines = [
-    ...(notes || []).map((n) => {
-      const words = n.others.map((o) => o.word).join(' · ')
-      const text = n.applied
-        ? `뜻을 "${n.meaning}" 로 좁혔다 — ${words} 는 이 뜻에 맞지 않는다`
-        : `${words} 도 "${n.meaning}" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것`
-      return { no: n.no, para: line(n, [ui(text, { size: PT(9) })]) }
+    ...(notes || []).flatMap((n) => {
+      const ruledOut = n.applied ? n.others.filter((o) => o.checked !== false) : []
+      const fitting = n.applied ? n.others.filter((o) => o.checked === false) : n.others
+      return [
+        ruledOut.length ? `뜻을 "${n.meaning}" 로 좁혔다 — ${join(ruledOut)} 는 이 뜻에 맞지 않는다` : '',
+        fitting.length ? `${join(fitting)} 도 "${n.meaning}" 에 들어맞는다 — 정답으로 인정할지 정해 둘 것` : '',
+      ]
+        .filter(Boolean)
+        .map((text) => ({ no: n.no, para: line(n, [ui(text, { size: PT(9) })]) }))
     }),
     ...partI
       .filter((q) => q.original)

@@ -10,7 +10,7 @@
 
 import { splitSentences, stripParagraphLabel, hasQuestionBlank, isSummarySentence } from './passages.js'
 import { verbForm } from './quizAllocate.js'
-import { passageForm } from './quizRules.js'
+import { passageForm, rivalSynonymWords } from './quizRules.js'
 
 export const BLANK = '_______________'
 
@@ -48,6 +48,10 @@ export function blankOut(sentence, surface) {
  *
  * original — 표제어에 자리 말(one's · oneself · A · B)이 있을 때, 지문에 실제로 나온 형태. 그렇게 쓴 답도 맞으므로
  *   정답해설의 채점 참고에 싣는다. 자리 말이 없거나 출처 문장에서 찾지 못하면 빈 문자열이다 (passageForm).
+ *
+ * rivals — 정답이 여러 낱말 어구(괄호에 낱말 수가 붙는 문항)일 때, 단어장 유의어 가운데 낱말 수가 같은 말.
+ *   학생은 단어장에서 그 말을 같은 뜻으로 배웠고 괄호의 낱말 수에도 맞는다. PART I 점검(AI)이 올리지 않아도 채점 참고에 싣는다
+ *   (partOneNotes). 한 낱말 정답은 유의어가 거의 다 한 낱말이라 여기서 싣지 않는다 — 그쪽은 PART I 점검이 뜻을 보고 가린다.
  */
 export function buildPartI(rows, startNo = 1, meanings = {}) {
   return rows.map((row, i) => {
@@ -59,6 +63,7 @@ export function buildPartI(rows, startNo = 1, meanings = {}) {
       prompt: words >= 2 ? `${meaning} (${words})` : meaning,
       answer: row.headword,
       original: passageForm(row),
+      rivals: words >= 2 ? rivalSynonymWords(row) : [],
       pos: row.pos,
       meaning,
       synonyms: (row.synonyms || []).map((s) => s.word).join(', '),
