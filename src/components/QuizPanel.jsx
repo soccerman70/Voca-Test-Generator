@@ -565,7 +565,7 @@ function QuizBody({ quiz }) {
  */
 function HeadFields() {
   const { docTitle, quizHead, setDocTitle, setQuizHead } = useStore()
-  const { lead, week, fromTitle } = testHeadParts(docTitle, quizHead)
+  const { lead, week, fromTitle, titleClass } = testHeadParts(docTitle, quizHead)
   // 제목에 연도 · 주차가 들어 있으면 그 칸은 제목 값을 쓴다 — 칸을 잠그고 무엇을 쓰는지 보여준다
   const field = (key, label, props) => {
     const taken = fromTitle[key]
@@ -600,7 +600,8 @@ function HeadFields() {
             placeholder={DEFAULT_TITLE}
           />
         </div>
-        {field('klass', '반', { placeholder: '빈칸', maxLength: 10 })}
+        {/* 제목에 반이 들어 있으면 반 빈칸을 붙이지 않는다 — 칸을 채우면 그 값을 덧붙인다 */}
+        {field('klass', '반', { placeholder: titleClass ? '제목의 반' : '빈칸', maxLength: 10 })}
         {field('week', '주차', { placeholder: '빈칸', maxLength: 6 })}
       </div>
       <div className="head-preview" aria-label="시험지 머리 미리보기">
@@ -614,6 +615,8 @@ function HeadFields() {
         내려받는 파일 이름에도 쓰입니다.
         {(fromTitle.year || fromTitle.week) &&
           ` 제목에 ${[fromTitle.year && '연도', fromTitle.week && '주차'].filter(Boolean).join(' · ')}가 들어 있어 그 값을 머리 칸에 옮겨 씁니다.`}
+        {titleClass && !quizHead.klass.trim() && ` 제목에 반(${titleClass}반)이 들어 있어 반 빈칸은 붙이지 않습니다.`} 주차는 어떻게
+        적어도 <strong>Week 01</strong> 꼴로 찍히고, 제목 앞의 [단어장] · [단어시험] 은 머리글에 찍지 않습니다.
       </p>
     </div>
   )

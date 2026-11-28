@@ -554,18 +554,18 @@ const headOf = (title, head) => {
   return JSON.stringify({ lead, week })
 }
 check('빈 칸은 손으로 쓸 빈칸으로', headOf('', {}) === JSON.stringify({ lead: '202__ 정상JLS 심화단어장 _____반', week: 'Week #' }), headOf('', {}))
-check('채운 칸은 그 값으로', headOf('겨울학기', { year: '2026', klass: '3', week: '5' }) === JSON.stringify({ lead: '2026 겨울학기 3반', week: 'Week 5' }))
+check('채운 칸은 그 값으로', headOf('겨울학기', { year: '2026', klass: '3', week: '5' }) === JSON.stringify({ lead: '2026 겨울학기 3반', week: 'Week 05' }))
 check('3반 · 5주차 · 2026년 처럼 붙여 써도 겹치지 않음',
-  headOf('겨울학기', { year: '2026년', klass: '3반', week: '5주차' }) === JSON.stringify({ lead: '2026 겨울학기 3반', week: 'Week 5' }),
+  headOf('겨울학기', { year: '2026년', klass: '3반', week: '5주차' }) === JSON.stringify({ lead: '2026 겨울학기 3반', week: 'Week 05' }),
   headOf('겨울학기', { year: '2026년', klass: '3반', week: '5주차' }))
-check('Week 5 · week5 도 Week 5', testHeadParts('t', { week: 'Week 5' }).week === 'Week 5' && testHeadParts('t', { week: 'week5' }).week === 'Week 5')
+check('Week 5 · week5 도 Week 05', testHeadParts('t', { week: 'Week 5' }).week === 'Week 05' && testHeadParts('t', { week: 'week5' }).week === 'Week 05')
 check('앞뒤 공백 · 공백뿐인 칸', headOf('  t  ', { year: ' ', klass: ' A ' }) === JSON.stringify({ lead: '202__ t A반', week: 'Week #' }), headOf('  t  ', { year: ' ', klass: ' A ' }))
 // Week 07~09 검수: 제목에 연도 · 주차가 있으면 "2026 2027 겨울학기 … WEEK 09 _____반  Week #" 로 두 번 찍혔다
 check('제목의 연도 · 주차를 머리 칸으로 옮긴다',
-  headOf('2027 겨울학기 [실력반] WEEK 09', { year: '2026' }) === JSON.stringify({ lead: '2027 겨울학기 [실력반] _____반', week: 'WEEK 09' }),
+  headOf('2027 겨울학기 [실력반] WEEK 09', { year: '2026' }) === JSON.stringify({ lead: '2027 겨울학기 [실력반]', week: 'Week 09' }),
   headOf('2027 겨울학기 [실력반] WEEK 09', { year: '2026' }))
-check('제목에서 가져온 칸을 알린다', JSON.stringify(testHeadParts('2027 겨울학기 Week 9', {}).fromTitle) === JSON.stringify({ year: '2027', week: 'Week 9' }))
-check('9주차 · 2027년 도 읽는다', headOf('2027년 겨울학기 9주차', {}) === JSON.stringify({ lead: '2027 겨울학기 _____반', week: 'Week 9' }), headOf('2027년 겨울학기 9주차', {}))
+check('제목에서 가져온 칸을 알린다', JSON.stringify(testHeadParts('2027 겨울학기 Week 9', {}).fromTitle) === JSON.stringify({ year: '2027', week: 'Week 09' }))
+check('9주차 · 2027년 도 읽는다', headOf('2027년 겨울학기 9주차', {}) === JSON.stringify({ lead: '2027 겨울학기 _____반', week: 'Week 09' }), headOf('2027년 겨울학기 9주차', {}))
 check('제목 가운데 숫자는 건드리지 않는다', headOf('수능 2000제', { year: '2026' }) === JSON.stringify({ lead: '2026 수능 2000제 _____반', week: 'Week #' }), headOf('수능 2000제', { year: '2026' }))
 
 /* 14. 불러올 단어장을 지금 작업과 견주기 --------------------------- */
@@ -899,7 +899,7 @@ const ah = answerHeadText('겨울학기 단어학습', { year: '2027', klass: '�
 check('정답해설 머리 — 시험지와 같은 연도 · 반 · 주차', ah === '2027 겨울학기 단어학습 완성반 Week 03 — 정답 및 해설', ah)
 check('정답해설 머리 — 비운 칸은 빈칸 없이 뺀다', answerHeadText('겨울학기 단어학습', { year: '2027' }) === '2027 겨울학기 단어학습 — 정답 및 해설')
 check('정답해설 머리 — 제목의 연도 · 주차를 쓴다',
-  answerHeadText('2027 겨울학기 [실력반] WEEK 09', { year: '2026' }) === '2027 겨울학기 [실력반] WEEK 09 — 정답 및 해설')
+  answerHeadText('2027 겨울학기 [실력반] WEEK 09', { year: '2026' }) === '2027 겨울학기 [실력반] Week 09 — 정답 및 해설')
 
 // 배정 — PART IV 문장에 나오는 말은 PART I 로 보내지 않고, PART IV 끼리도 서로의 정답 형태를 드러내지 않는다
 const verb = (id, headword, surface, sentence) => ({ id, headword, surface, sentence, pos: '동', meaning: '뜻' })
@@ -1000,7 +1000,7 @@ const { headFromTitle, instructionOf } = await import('../src/lib/exportDocx.js'
 check('제목의 연도 · 주차를 머리 칸으로', JSON.stringify(headFromTitle('2027 겨울학기 완성반 Week02', { year: '2026', klass: '완성', week: '' })) ===
   JSON.stringify({ year: '2027', klass: '완성', week: '02' }), JSON.stringify(headFromTitle('2027 겨울학기 완성반 Week02', { year: '2026', klass: '완성', week: '' })))
 check('제목에 없으면 칸 그대로', JSON.stringify(headFromTitle('겨울학기 단어학습', { year: '2027', klass: '완성', week: '03' })) === JSON.stringify({ year: '2027', klass: '완성', week: '03' }))
-check('WEEK_09 · 9주차도 숫자만 옮긴다', headFromTitle('2027_겨울학기_[실력반]_WEEK_09', {}).week === '09' && headFromTitle('겨울학기 9주차', {}).week === '9')
+check('WEEK_09 · 9주차도 숫자만 옮긴다 (두 자리로)', headFromTitle('2027_겨울학기_[실력반]_WEEK_09', {}).week === '09' && headFromTitle('겨울학기 9주차', {}).week === '09')
 
 // store — persist 가 window.localStorage 를 찾으므로 잠깐 메모리 저장소를 붙인다(다른 검사에 새지 않게 맨 끝에서)
 const memStore = new Map()
@@ -2220,6 +2220,40 @@ check('출처가 없는 단어장은 그대로 다섯을 고른다', noPassage.p
 // 지문이 하나뿐인 단어장 — 이어 뽑을 때 이미 있는 형태를 또 집지 않는다
 const onePassage = allocate(['base', 'base', 'third', 'ing', 'ed', 'irregular'].map((form, i) => verbAt(`m${i}`, stemOf(431 + i), form, 7)))
 check('지문이 하나뿐이어도 형태 다섯을 채운다', onePassage.parts.IV.length === 5 && new Set(ivFormsOf(onePassage)).size === 5, ivFormsOf(onePassage).join())
+
+/* 32. 머리글 표기는 하나 ------------------------------------------ */
+console.log('\n[32] 머리글 표기는 하나 — Week 01 꼴 · 꼬리표 빼기 · 제목의 반')
+const { weekLabel, buildTestDoc } = await import('../src/lib/exportDocx.js')
+// 주차 — 어떻게 적어도 같은 꼴
+check('주차는 늘 Week 01 꼴', ['1', '01', ' 1 ', 'week1', 'Week 1', 'WEEK 01', 'wk.1', 'Week_01', '1주차', '1 주차'].every((v) => weekLabel(v) === 'Week 01'),
+  ['1', '01', 'week1', 'WEEK 01', 'wk.1', '1주차'].map(weekLabel).join(' | '))
+check('두 자리 주차는 그대로', weekLabel('12') === 'Week 12' && weekLabel('week12') === 'Week 12')
+check('숫자가 아닌 주차는 적은 대로 · 빈 칸은 빈 값', weekLabel('A') === 'Week A' && weekLabel('3-4') === 'Week 3-4' && weekLabel('') === '' && weekLabel(null) === '')
+// 같은 반의 시험지 셋이 Week 01 · Week 2 · Week 3 으로 갈렸다 — 칸에 적은 모양도, 제목에 적힌 모양도 한 꼴로
+const sameHead = (pairs) => new Set(pairs.map(([title, head]) => headOf(title, head))).size === 1
+check('칸에 어떻게 적어도 머리글이 같다',
+  sameHead([['겨울학기 실력반', { year: '2027', week: '2' }], ['겨울학기 실력반', { year: '2027', week: '02' }], ['겨울학기 실력반', { year: '2027', week: 'Week 2' }], ['겨울학기 실력반', { year: '2027', week: '2주차' }]]) &&
+    headOf('겨울학기 실력반', { year: '2027', week: '2' }) === JSON.stringify({ lead: '2027 겨울학기 실력반', week: 'Week 02' }), headOf('겨울학기 실력반', { year: '2027', week: '2' }))
+check('제목에 어떻게 적혀 있어도 머리글이 같다',
+  sameHead([['2027 겨울학기 실력반 Week02', {}], ['2027 겨울학기 실력반 week 2', {}], ['2027 겨울학기 실력반 WEEK_02', {}], ['2027 겨울학기 실력반 2주차', {}], ['2027_겨울학기_실력반_Week02', {}]].slice(0, 4)),
+  [['2027 겨울학기 실력반 Week02', {}], ['2027 겨울학기 실력반 week 2', {}], ['2027 겨울학기 실력반 2주차', {}]].map(([t, h]) => headOf(t, h)).join(' / '))
+// 단어장 제목 그대로 — 불러오기만 해도 같은 꼴
+check('[단어장] 꼬리표는 머리글에 찍지 않는다', headOf('[단어장] 2027 겨울학기 실력반 Week 04', {}) === JSON.stringify({ lead: '2027 겨울학기 실력반', week: 'Week 04' }), headOf('[단어장] 2027 겨울학기 실력반 Week 04', {}))
+check('[단어시험] 도 뺀다 · 다른 괄호는 둔다', headOf('[단어시험] 2027 겨울학기 [실력반] Week 4', {}) === JSON.stringify({ lead: '2027 겨울학기 [실력반]', week: 'Week 04' }), headOf('[단어시험] 2027 겨울학기 [실력반] Week 4', {}))
+check('완성반 단어장 제목', headOf('2027 겨울학기 완성반 Week01', {}) === JSON.stringify({ lead: '2027 겨울학기 완성반', week: 'Week 01' }) &&
+  headOf('2027 겨울학기 완성반 단어학습', { week: '4' }) === JSON.stringify({ lead: '2027 겨울학기 완성반 단어학습', week: 'Week 04' }), headOf('2027 겨울학기 완성반 단어학습', { week: '4' }))
+check('꼬리표뿐인 제목은 기본 제목으로', headOf('[단어장]', { year: '2027' }) === JSON.stringify({ lead: '2027 정상JLS 심화단어장 _____반', week: 'Week #' }), headOf('[단어장]', { year: '2027' }))
+// 반 — 제목에 있으면 빈칸을 붙이지 않고, 칸을 채우면 그 값을 붙인다
+check('제목에 반이 있으면 손으로 쓸 빈칸을 붙이지 않는다', testHeadParts('겨울학기 실력반', { year: '2027' }).lead === '2027 겨울학기 실력반' && testHeadParts('겨울학기 실력반', {}).titleClass === '실력' && testHeadParts('겨울학기 3반', {}).titleClass === '3')
+check('반 칸을 채우면 그 값을 붙인다', testHeadParts('겨울학기 실력반', { year: '2027', klass: 'A' }).lead === '2027 겨울학기 실력반 A반')
+check('제목에 반이 없으면 빈칸이 남는다', testHeadParts('겨울학기 단어학습', { year: '2027' }).lead === '2027 겨울학기 단어학습 _____반' && testHeadParts('겨울학기 단어학습', {}).titleClass === '')
+check('반이 아닌 낱말(후반 · 전반 · 절반)은 반으로 치지 않는다', ['겨울학기 후반', '전반 정리', '절반'].every((t) => testHeadParts(t, { year: '2027' }).lead.endsWith('_____반') && testHeadParts(t, {}).titleClass === ''))
+// 정답해설 머리도 같은 표기
+const ah32 = answerHeadText('[단어장] 2027 겨울학기 실력반 Week 04', {})
+check('정답해설 머리도 같은 표기', ah32 === '2027 겨울학기 실력반 Week 04 — 정답 및 해설' && answerHeadText('겨울학기 실력반', { year: '2027', week: '2' }) === '2027 겨울학기 실력반 Week 02 — 정답 및 해설', ah32)
+// 내려받는 시험지 문서
+const testDocText = (await mammoth.extractRawText({ buffer: await Packer.toBuffer(buildTestDoc({ title: '[단어장] 2027 겨울학기 실력반 Week 04', head: { year: '2026', klass: '', week: '' }, partI: [], partINotes: [], partIV: { items: [], choices: [] }, partIVTexts: [], gen: { byPart: {}, choices: {} } })) })).value.replace(/\s+/g, ' ')
+check('시험지 문서의 머리글 — 2027 겨울학기 실력반 · Week 04', testDocText.includes('2027 겨울학기 실력반') && testDocText.includes('Week 04') && !testDocText.includes('[단어장]') && !testDocText.includes('_____반') && !testDocText.includes('2026'), testDocText.slice(0, 90))
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

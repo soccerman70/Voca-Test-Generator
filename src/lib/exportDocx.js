@@ -124,17 +124,50 @@ export function wrongReasons(it) {
  * (Week 07~09 검수에서 3주 연속 지적). 연도 칸은 올해로 미리 채워져 있어 사람이 고른 값이 아니므로
  * 제목 쪽이 이긴다. 화면은 fromTitle 을 보고 그 칸을 잠근다.
  *
+ *
+ * **머리글의 표기는 하나로 고정한다** — `2027 겨울학기 실력반   Week 04`. 입력한 모양을 그대로 찍던 때에는 같은 반의 시험지가
+ * `Week 01` · `Week 2` · `Week 3` 으로 갈리고 제목도 손으로 고칠 때마다 달라졌다(`겨울학기 실력반` · `겨울학기 단어시험 실력반`).
+ *   - 주차는 늘 `Week 01` 꼴이다 — 어떻게 적어도(1 · 01 · week1 · WEEK 01 · 1주차) 같다 (weekLabel)
+ *   - 제목 앞의 `[단어장]` · `[단어시험]` 꼬리표는 머리글에 찍지 않는다. 파일의 종류를 적은 말이지 시험지 이름이 아니다
+ *   - 제목에 반이 들어 있으면(`실력반` · `[완성반]`) 손으로 쓸 빈칸 `_____반` 을 붙이지 않는다. 반 칸을 채우면 그 값을 붙인다
+ * 그래서 `[단어장] 2027 겨울학기 실력반 Week 04` 를 불러오기만 해도 위의 꼴이 나온다.
+ *
  * @param {string} title 단어장 · 시험지 제목. 비면 기본 제목
  * @param {{year?: string, klass?: string, week?: string}} head
- * @returns {{ lead: string, week: string, fromTitle: {year: string, week: string} }}
+ * @returns {{ lead: string, week: string, fromTitle: {year: string, week: string}, titleClass: string }}
+ *   titleClass — 제목에 든 반 이름(`실력`). 없으면 빈 문자열
  */
 export function testHeadParts(title, head = {}) {
-  const { year, rest, klass, week, fromTitle } = headFields(title, head)
+  const { year, rest, klass, week, fromTitle, titleClass } = headFields(title, head)
+  const klassText = klass ? `${klass}반` : titleClass ? '' : '_____반'
   return {
-    lead: `${year || '202__'} ${rest} ${klass || '_____'}반`,
+    lead: [year || '202__', rest, klassText].filter(Boolean).join(' '),
     week: week || 'Week #',
     fromTitle,
+    titleClass,
   }
+}
+
+/**
+ * 주차 표기 — 늘 `Week 01`. 숫자는 두 자리로 맞추고, `week` · `wk` · `주차` 를 붙여 써도 걷는다.
+ * 숫자가 아닌 값(`A` · `3-4`)은 적은 그대로 `Week A` 로 둔다. 비면 빈 문자열.
+ */
+export function weekLabel(value) {
+  const text = String(value ?? '').trim().replace(/^(?:week|wk)[\s_.-]*/i, '').replace(/\s*주차$/, '').trim()
+  if (!text) return ''
+  return `Week ${/^\d{1,2}$/.test(text) ? text.padStart(2, '0') : text}`
+}
+
+/** 제목 앞에 붙는 파일 종류 꼬리표 — 머리글에는 찍지 않는다 */
+const TITLE_TAGS = /\[(?:단어장|단어시험)\]/g
+
+/**
+ * 제목에 든 반 이름 — `실력반` · `[완성반]` · `3반` 의 `실력` · `완성` · `3`. 없으면 빈 문자열.
+ * 반이 아닌 `…반` 낱말(전반 · 후반 · 절반 …)은 세지 않는다.
+ */
+function classInTitle(text) {
+  const m = String(text || '').match(/(?:^|[\s_[(])([가-힣A-Za-z0-9]{1,6})반(?=[\s_\])]|$)/)
+  return m && !/^(?:전|후|초|중|절|기)$/.test(m[1]) ? m[1] : ''
 }
 
 /**
@@ -151,17 +184,21 @@ export function headFromTitle(title, head = {}) {
   return { ...head, ...(year ? { year } : {}), ...(w ? { week: w } : {}) }
 }
 
-/** 머리 칸 값 — 제목에서 뗀 연도 · 주차가 이기고, 붙여 쓴 `반` · `주차` · `Week` · `년` 은 걷는다. 비면 빈 문자열 */
+/**
+ * 머리 칸 값 — 제목에서 뗀 연도 · 주차가 이기고, 붙여 쓴 `반` · `주차` · `Week` · `년` 은 걷는다. 비면 빈 문자열.
+ * 제목(rest)에서는 파일 종류 꼬리표를 빼고, 제목에 든 반 이름을 titleClass 로 알린다.
+ */
 function headFields(title, head = {}) {
   const clean = (v, re) => String(v ?? '').trim().replace(re, '').trim()
   const { rest, year: titleYear, week: titleWeek } = splitTitleHead(title)
-  const week = clean(head.week, /^week\s*|주차$/gi)
+  const shown = rest.replace(TITLE_TAGS, ' ').replace(/\s{2,}/g, ' ').trim()
   return {
     year: titleYear || clean(head.year, /년$/),
-    rest: rest || DEFAULT_TITLE,
+    rest: shown || DEFAULT_TITLE,
     klass: clean(head.klass, /반$/),
-    week: titleWeek || (week ? `Week ${week}` : ''),
+    week: titleWeek || weekLabel(head.week),
     fromTitle: { year: titleYear, week: titleWeek },
+    titleClass: classInTitle(shown),
   }
 }
 
@@ -177,7 +214,7 @@ export function answerHeadText(title, head = {}) {
 
 /**
  * 제목에서 연도(`2027`, `2027년`)와 주차(`WEEK 09`, `Week_9`, `9주차`)를 떼어 낸다.
- * 주차는 적힌 모양(`WEEK 09`)을 그대로 살린다 — `9주차` 만 `Week 9` 로 맞춘다.
+ * 주차는 어떻게 적혀 있든 `Week 09` 꼴로 돌려준다 (weekLabel) — 머리글의 표기는 하나다.
  * 파일 이름에서 온 제목(`2027_겨울학기_[실력반]_WEEK_09`)처럼 밑줄로 이은 것도 읽는다.
  */
 export function splitTitleHead(title) {
@@ -192,10 +229,10 @@ export function splitTitleHead(title) {
   const w = rest.match(/(?:^|[\s_])(week|wk)[\s_.-]*(\d{1,2})(?=[\s_]|$)/i)
   const k = w ? null : rest.match(/(?:^|[\s_])(\d{1,2})\s*주차(?=[\s_]|$)/)
   if (w) {
-    week = `${w[1].toLowerCase() === 'wk' ? 'Week' : w[1]} ${w[2]}`
+    week = weekLabel(w[2])
     rest = rest.replace(w[0], ' ')
   } else if (k) {
-    week = `Week ${k[1]}`
+    week = weekLabel(k[1])
     rest = rest.replace(k[0], ' ')
   }
   rest = rest.replace(/^[\s_]+|[\s_]+$/g, '').replace(/\s{2,}/g, ' ')
