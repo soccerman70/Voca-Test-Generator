@@ -2018,5 +2018,24 @@ const eightOnly = await reopened(book27(), (w) => dropLastColumn(w.getWorksheet(
 check('본 시트가 여덟 열뿐이고 출처 시트도 없으면 열 구성이 다르다고 알린다', (await errorOf(eightOnly)).includes('열 구성이 다릅니다') && (await errorOf(eightOnly)).includes('출처 문장'))
 check('두 시트가 모두 없으면 두 이름을 알린다', (await errorOf(junk)).includes("'심화단어장' 또는 '심화단어장_출처' 시트가 없습니다"), await errorOf(junk))
 
+/* 29. 사용자 결정 — 지문 상한이 PART I 의 "좁혀지는 말부터" 보다 먼저 --------- */
+console.log('\n[29] 지문 상한이 먼저 — 상한 밖에 좁혀지는 말이 남아도 상한을 풀지 않는다')
+// 앞 PART 가 가져갈 말은 지문을 하나씩 따로 둔다 (상한에 걸리지 않게). III 유의어 1 · V 5 는 유의어 둘 달린 말, VI 5 는 명사
+const capRow = (id, headword, pos, passageNo, synonyms = []) => ({ id, headword, surface: headword, pos, meaning: `뜻 ${id}`, sentence: `Here is ${headword} again.`, passageNo, derivatives: [], synonyms: synonyms.map((word) => ({ word })), antonyms: [] })
+const capFillers = [
+  ...[1, 2, 3, 4, 5, 6].map((i) => capRow(`cf${i}`, stemOf(100 + i), '명', 100 + i, ['one word', 'another longer phrase'])),
+  ...[1, 2, 3, 4, 5].map((i) => capRow(`cn${i}`, stemOf(120 + i), '명', 120 + i)),
+]
+// PART I 후보 — 지문 A 에는 좁혀지는 어구 여섯(상한 3), 지문 B 에는 낱말 수가 같은 유의어가 둘인 어구 열넷(상한 7)
+const narrowA = [1, 2, 3, 4, 5, 6].map((i) => capRow(`na${i}`, `${stemOf(140 + i)} up`, '구', 1))
+const rivalB = Array.from({ length: 14 }, (_, i) => capRow(`rb${i}`, `${stemOf(160 + i)} out`, '구', 2, [`${stemOf(180 + i)} off`, `${stemOf(200 + i)} away`]))
+const capBook = [...capFillers, ...narrowA, ...rivalB]
+const capFirst = allocate(capBook)
+const fromA = capFirst.parts.I.filter((r) => r.passageNo === 1).length
+check('PART I 열 문항을 채운다', capFirst.parts.I.length === 10)
+check('지문 A 에서는 상한(3)까지만 — 좁혀지는 말이 셋 더 남아도 뽑지 않는다', fromA === 3 && overCap(capBook, capFirst).length === 0, `A 에서 ${fromA}문항 · 넘긴 지문 ${overCap(capBook, capFirst).length}`)
+check('남은 일곱 자리는 상한 안의 유의어가 겹치는 말로 채운다', capFirst.parts.I.filter((r) => rivalSynonyms(r) >= 2).length === 7)
+check('섞어도 같다 (100번)', Array.from({ length: 100 }, (_, i) => allocate(capBook, { seed: i + 1 })).every((a) => a.parts.I.length === 10 && overCap(capBook, a).length === 0))
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

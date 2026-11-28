@@ -385,6 +385,10 @@ export function allocate(rows, { seed } = {}) {
   //
   // 지문 상한은 PART I 전체에 걸쳐 본다 — 어구 넷을 채우려고 상한을 풀지 않는다. 상한 안에서 어구 → 남은 말을 담고,
   // 열을 못 채웠을 때만 상한을 풀어 같은 순서로 더 담는다. PART IV 문장에 나오는 말은 그 뒤다 (정답 노출이 지문 몰림보다 나쁘다)
+  //
+  // 지문 상한이 "좁혀지는 말부터" 보다 먼저다 — 사용자 결정 (2026-11-28). 상한 안에 좁혀지는 말이 떨어지면, 상한 밖에 그런 말이
+  // 남아 있어도 상한 안의 유의어가 겹치는 말을 쓴다. 실제 단어장에서 그런 시험지가 2% → 10% 로 늘지만 상한을 넘기는 시험지는 없다.
+  // 겹치는 문항은 PART I 점검이 채점 참고에 올린다. 순서를 뒤집지 말 것
   const one = []
   for (const capped of [true, false]) {
     const phraseRoom = Math.min(10 - one.length, 4 - one.filter(isPhraseRow).length)
