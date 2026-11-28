@@ -389,13 +389,22 @@ function QuizBody({ quiz }) {
             </span>
           </div>
 
-          {/* 지문 상한 · 어족 · PART 별 조건을 지키고도 채우지 못한 지문 — 이름을 알려 사람이 다시 배정할지 정하게 한다 */}
+          {/*
+           * 지문 상한 · 어족 · PART 별 조건을 지키고도 채우지 못한 지문 — 이름을 알려 사람이 다시 배정할지 정하게 한다.
+           * 검사에 걸린 PART 와 같은 노란 줄로 보인다 (.quiz-part.short)
+           */}
           {missed.length > 0 && (
-            <div className="notice-box missed-passages">
-              <strong>한 문항도 나오지 않은 지문 {missed.length}개</strong> —{' '}
-              {missed.map((name) => (/^\d+$/.test(name) ? `지문 ${name}` : name)).join(' · ')}. 다른 배정 규칙(지문 상한 · 어족
-              · PART 별 조건)을 지키면서는 이 지문의 말을 넣지 못했습니다. <strong>{gen ? '새 시험지로 다시 배정' : '배정 다시 하기'}</strong>
-              로 바꿔 볼 수 있습니다.
+            <div className="quiz-part short missed-passages">
+              <div className="qp-head">
+                <span className="qp-label">
+                  <strong>한 문항도 나오지 않은 지문 {missed.length}개</strong> —{' '}
+                  {missed.map((name) => (/^\d+$/.test(name) ? `지문 ${name}` : name)).join(' · ')}
+                </span>
+              </div>
+              <div className="qp-detail">
+                다른 배정 규칙(지문 상한 · 어족 · PART 별 조건)을 지키면서는 이 지문의 말을 넣지 못했습니다.{' '}
+                {gen ? '새 시험지로 다시 배정' : '배정 다시 하기'}로 바꿔 볼 수 있습니다.
+              </div>
             </div>
           )}
 
