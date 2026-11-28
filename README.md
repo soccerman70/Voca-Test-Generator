@@ -36,6 +36,10 @@ npm run dev
 
 > Claude Code **대화창은 필요 없다.** 앱이 `claude` 명령을 직접 실행하므로 CLI 가 설치되어
 > 로그인되어 있기만 하면 된다.
+>
+> 그 PC 의 Claude Code 에 걸어 둔 **hook 은 이 앱의 호출에 돌지 않는다.** 앱이 hook 을 끄는 설정
+> (`server/headless-settings.json`)을 덧씌워 부른다 — 답이 한국어인지 세는 hook 같은 것이 영어 위주의 JSON 답을 다시 쓰게 해
+> 문항 생성이 실패하거나 느려졌다. 대화창에서 쓰는 hook 과 그 밖의 설정 · 구독 로그인은 그대로다.
 
 ### 다른 컴퓨터에 설치
 
@@ -270,6 +274,7 @@ PART 구성과 출제 규칙은 [quiz-spec.md](quiz-spec.md), 정본 양식은 [
 ```
 server/
   claudeBridge.js   Vite 미들웨어. /api/ai/* 요청을 claude -p 자식 프로세스로 넘긴다
+  headless-settings.json  그 호출에 덧씌우는 설정 — 그 PC 의 Claude Code hook 을 모두 끈다
   prompts.js        표제어 추출 · 정규화/생성 프롬프트
   quizPrompts.js    시험지 PART II · III · V · VI 프롬프트
   googleLink.js     Vite 미들웨어. /api/google 로 구글 문서 · 시트 · 드라이브 공개 링크의 파일(지문 · 단어장)을 대신 받아온다

@@ -1939,5 +1939,18 @@ for (const { n, book } of BOOKS) {
       !flow9.out.byPart.V.issues.some((x) => x.includes('선지를 섞지 못함')), flow9.out.byPart.V.issues.join(' · '))
 }
 
+/* 27. AI 호출에 그 PC 의 hook 이 걸리지 않게 ----------------------- */
+console.log('\n[27] 헤드리스 호출은 그 PC 의 Claude Code hook 없이')
+const { headlessArgs } = await import('../server/claudeBridge.js')
+const cliArgs = headlessArgs('claude-opus-5-5', 'high')
+const settingsArg = cliArgs[cliArgs.indexOf('--settings') + 1]
+const settingsPath = String(settingsArg).replace(/^"|"$/g, '')
+const settingsFile = JSON.parse(await readFile(settingsPath, 'utf8'))
+check('AI 호출 — 설정 파일을 덧씌워 hook 을 모두 끈다', cliArgs.includes('--settings') && settingsFile.disableAllHooks === true, settingsArg)
+check('AI 호출 — 설정 파일은 저장소의 server 폴더에 있다', /[\\/]server[\\/]headless-settings\.json$/.test(settingsPath), settingsPath)
+check('AI 호출 — Windows 에서는 경로를 따옴표로 감싼다 (공백이 든 경로)', process.platform !== 'win32' || /^".*"$/.test(settingsArg))
+check('AI 호출 — 모델 · effort 는 그대로 넘긴다 (모르는 값은 기본값)', cliArgs.join(' ').includes('--model claude-opus-5-5 --effort high') && headlessArgs('x; rm', 'y').join(' ').includes(`--model ${DM} --effort ${DE}`))
+check('AI 호출 — 구독 로그인까지 건너뛰는 --bare 는 쓰지 않는다', !cliArgs.includes('--bare'))
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

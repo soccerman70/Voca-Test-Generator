@@ -9,6 +9,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { DEFAULT_MODEL, DEFAULT_EFFORT, isKnownModel, isKnownEffort } from '../src/lib/models.js'
 import { buildSelectPrompt, buildEnrichPrompt } from './prompts.js'
 import {
@@ -44,20 +45,40 @@ function safeEffort(effort) {
   return isKnownEffort(effort) ? effort : DEFAULT_EFFORT
 }
 
-/** 한 번의 헤드리스 호출. 프롬프트는 stdin으로 넘겨 인자 따옴표 문제를 피한다. */
+/**
+ * 헤드리스 호출에만 덧씌우는 설정 파일 — 그 PC 의 Claude Code 에 걸어 둔 hook 을 모두 끈다 (`disableAllHooks`).
+ *
+ * hook 은 대화하는 세션을 위한 것인데 `claude -p` 에도 돈다. 답이 한국어인지 세는 Stop hook 을 둔 PC 에서, 영어 위주의 JSON 답
+ * (영영풀이인 PART II)이 "한국어로 다시 쓰라" 에 막혔다 — 다시 쓴 답이 JSON 이 아니면 그 PART 가 실패하고, JSON 을 다시 내더라도
+ * 한 번 더 도느라 느려진다. 어떤 hook 이 걸려 있을지 알 수 없으므로 종류를 가리지 않고 끈다. 그 PC 의 다른 설정과 구독 로그인은 그대로다
+ * (`--bare` 는 hook 과 함께 로그인까지 건너뛰어 쓸 수 없다).
+ */
+const HEADLESS_SETTINGS = fileURLToPath(new URL('./headless-settings.json', import.meta.url))
+
+/** 셸을 거치는 Windows 에서는 경로의 공백이 인자를 가르므로 따옴표로 감싼다. */
+const pathArg = (path) => (IS_WIN ? `"${path}"` : path)
+
+/** `claude` 에 넘기는 인자. 프롬프트는 stdin 으로 넘겨 인자 따옴표 문제를 피한다. */
+export function headlessArgs(model, effort) {
+  return [
+    '-p',
+    '--output-format',
+    'json',
+    '--model',
+    safeModel(model),
+    '--effort',
+    safeEffort(effort),
+    '--strict-mcp-config',
+    '--exclude-dynamic-system-prompt-sections',
+    '--settings',
+    pathArg(HEADLESS_SETTINGS),
+  ]
+}
+
+/** 한 번의 헤드리스 호출. */
 function runClaude(prompt, { model = DEFAULT_MODEL, effort = DEFAULT_EFFORT, timeoutMs = 600_000 } = {}) {
   return new Promise((resolve, reject) => {
-    const args = [
-      '-p',
-      '--output-format',
-      'json',
-      '--model',
-      safeModel(model),
-      '--effort',
-      safeEffort(effort),
-      '--strict-mcp-config',
-      '--exclude-dynamic-system-prompt-sections',
-    ]
+    const args = headlessArgs(model, effort)
 
     const child = spawn(CLAUDE_BIN, args, {
       shell: IS_WIN, // Windows의 claude.cmd 는 셸을 통해야 실행된다
