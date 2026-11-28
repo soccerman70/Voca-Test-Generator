@@ -363,15 +363,40 @@ export const hasSlot = (headword) => String(headword || '').trim().split(/\s+/).
 /** "아무 말" 자리 하나에 들어가는 낱말 수의 상한 */
 const ANY_MAX = 4
 
+const BE_FORMS = ['am', 'is', 'are', 'was', 'were', 'been', 'being']
+/** 동사 앞에 서는 말 — be · have · do · get 의 꼴과 조동사. 수동태 · 완료형의 앞머리다 (was set apart · has been held accountable) */
+const AUXILIARIES = new Set(
+  ['be', ...BE_FORMS, 'have', 'has', 'had', 'having', 'do', 'does', 'did', 'get', 'gets', 'got', 'getting'].concat(
+    ['will', 'would', 'can', 'could', 'may', 'might', 'shall', 'should', 'must']
+  )
+)
+
 /**
- * 자리 말을 채워 가며 표제어가 문장의 어디에 나오는지 찾는다. 찾으면 문장에 나온 그대로의 글, 없으면 빈 문자열.
- * 자리 말이 아닌 낱말은 굴절형까지 같은 낱말로 본다 (불규칙 변화는 못 찾는다).
- * 양끝이 "아무 말" 자리면 어디까지가 그 말인지 글자로 알 수 없어 찾지 않는다 — 잘린 글을 정답이라 싣는 것보다 안 싣는 편이 낫다.
+ * 저장된 지문 속 형태의 맨 앞 낱말이 표제어 맨 앞 낱말(굴절하는 동사)의 불규칙 변화일 수 있는지.
+ * 불규칙 변화는 글자로 원형을 알 수 없어 **첫 글자가 같으면** 받는다 (hold · held, take · took, make · made). be 는 첫 글자도 달라 따로 받는다.
+ * 동사 앞에 서는 말(AUXILIARIES)은 동사 자리가 아니다 — 받으면 수동태(is taken for granted — 표제어 take A for granted)의 과거분사가
+ * 자리 말 A 를 채운 것으로 읽힌다. 표제어가 그런 동사로 시작할 때만(have A in common · had …) 받는다.
  */
-function fillSlots(headword, sentence) {
-  const parts = headword.split(/\s+/).map((text) => ({ text, slot: slotOf(text) }))
-  if (parts[0].slot === 'any' || parts[parts.length - 1].slot === 'any') return ''
-  const words = tokenize(sentence).filter((t) => t.isWord)
+function irregularOf(head, word) {
+  const h = head.toLowerCase()
+  const w = word.toLowerCase()
+  if (h === 'be') return BE_FORMS.includes(w)
+  if (AUXILIARIES.has(w) && !AUXILIARIES.has(h)) return false
+  return h[0] === w[0]
+}
+
+/**
+ * 표제어의 낱말을 글의 낱말에 차례로 맞춰 보는 도구 — 자리 말은 채워 가며, 자리 말이 아닌 낱말은 하나도 빠짐없이.
+ *   소유격 · 재귀 자리는 한 낱말, "아무 말" 자리는 1~ANY_MAX 낱말을 받는다.
+ *   자리 말이 아닌 낱말은 굴절형까지 같은 낱말로 본다 (묵음 e 포함. 불규칙 변화는 글자로 알 수 없다).
+ *
+ * match(p, at, whole, looseHead) — p 번째 표제어 낱말부터 at 번째 글 낱말에 맞춰 본다. 끝까지 맞으면 마지막으로 쓴 글 낱말의 번호, 아니면 -1.
+ *   whole 이면 글의 낱말을 남김없이 다 써야 맞은 것이다 (글 전체가 표제어를 채운 꼴인지 볼 때).
+ *   looseHead 면 맨 앞 낱말을 불규칙 변화까지 받는다 (irregularOf) — 그 글이 이 표제어의 지문 속 형태임을 알 때만 쓴다.
+ */
+function slotMatcher(headword, text) {
+  const parts = headword.split(/\s+/).map((part) => ({ text: part, slot: slotOf(part) }))
+  const words = tokenize(text).filter((t) => t.isWord)
   const fits = (part, word) => {
     const w = word.toLowerCase().replace(/’/g, "'")
     if (part.slot === 'possessive') return POSSESSIVES.has(w) || w.endsWith("'s")
@@ -381,17 +406,29 @@ function fillSlots(headword, sentence) {
     const key = inflectionKey(part.text)
     return Boolean(key) && [key, silentEKey(key)].includes(inflectionKey(word))
   }
-  // p 번째 낱말부터 at 번째 문장 낱말에 맞춰 본다. 끝까지 맞으면 마지막으로 쓴 문장 낱말의 번호, 아니면 -1
-  const match = (p, at) => {
-    if (p === parts.length) return at - 1
+  const match = (p, at, whole = false, looseHead = false) => {
+    if (p === parts.length) return !whole || at === words.length ? at - 1 : -1
     if (at >= words.length) return -1
-    if (parts[p].slot !== 'any') return fits(parts[p], words[at].text) ? match(p + 1, at + 1) : -1
+    if (parts[p].slot !== 'any') {
+      const ok = fits(parts[p], words[at].text) || (looseHead && p === 0 && !parts[p].slot && irregularOf(parts[p].text, words[at].text))
+      return ok ? match(p + 1, at + 1, whole, looseHead) : -1
+    }
     for (let n = 1; n <= ANY_MAX; n += 1) {
-      const end = match(p + 1, at + n)
+      const end = match(p + 1, at + n, whole, looseHead)
       if (end !== -1) return end
     }
     return -1
   }
+  return { parts, words, match }
+}
+
+/**
+ * 자리 말을 채워 가며 표제어가 문장의 어디에 나오는지 찾는다. 찾으면 문장에 나온 그대로의 글, 없으면 빈 문자열.
+ * 양끝이 "아무 말" 자리면 어디까지가 그 말인지 글자로 알 수 없어 찾지 않는다 — 잘린 글을 정답이라 싣는 것보다 안 싣는 편이 낫다.
+ */
+function fillSlots(headword, sentence) {
+  const { parts, words, match } = slotMatcher(headword, sentence)
+  if (parts[0].slot === 'any' || parts[parts.length - 1].slot === 'any') return ''
   for (let start = 0; start < words.length; start += 1) {
     const end = match(0, start)
     if (end !== -1) return sentence.slice(words[start].start, words[end].end)
@@ -400,12 +437,28 @@ function fillSlots(headword, sentence) {
 }
 
 /**
+ * 저장된 지문 속 형태(surface)가 표제어의 **자리 말을 모두 채운 꼴**인지 — fillSlots 와 같은 기준을 surface 에 댄다.
+ * surface 의 낱말을 남김없이 써서 표제어의 낱말(자리 말은 채운 말로)과 하나씩 맞아야 한다. 그래서
+ *   - 낱말 수가 표제어보다 적은 꼴 (수동태라 A · B 가 빠진 `regarded as` — 표제어는 `regard A as B`)
+ *   - 자리 말이 아닌 낱말이 빠진 꼴
+ * 은 채운 꼴이 아니다. 그런 꼴을 "지문 원문도 정답" 으로 실으면 표제어의 일부만 쓴 답을 맞다고 하게 된다.
+ *
+ * surface 는 그 표제어가 지문에 나온 자리라는 것이 이미 보장돼 있다. 그래서 fillSlots 와 달리
+ *   - 양끝의 "아무 말" 자리도 받는다 (어디까지인지를 surface 가 정해 준다)
+ *   - 맨 앞 낱말은 불규칙 변화까지 받는다 (held their ground · made it their business) — irregularOf
+ */
+function fillsEverySlot(headword, surface) {
+  return slotMatcher(headword, surface).match(0, 0, true, true) !== -1
+}
+
+/**
  * 자리 말이 든 표제어가 지문에서 실제로 쓰인 형태 — `hold one's ground` 가 지문에는 `hold their ground` 로 나온다.
  *
  * PART I 은 우리말을 보고 표제어를 쓰는 문항인데, 학생은 지문에서 채워진 형태로 익혔다. 그렇게 쓴 답도 맞다 —
  * 정답해설의 채점 참고에 "○○(지문 원문)도 정답" 으로 싣는다.
  *
- * 1. 표제어를 고를 때 저장한 지문 속 형태(surface)가 표제어와 다르고 출처 문장에 그대로 있으면 그것이다
+ * 1. 표제어를 고를 때 저장한 지문 속 형태(surface)가 표제어와 다르고 출처 문장에 그대로 있으면 그것이다 —
+ *    단, **자리 말을 모두 채운 꼴일 때만** (fillsEverySlot). 수동태로 쓰여 자리 말이 빠진 꼴은 싣지 않는다
  * 2. 없으면 출처 문장에서 자리 말을 채워 찾는다 — 숨김 시트가 빠진 단어장은 surface 가 표제어와 같다
  * 자리 말이 없는 표제어, 출처 문장이 없는 줄, 찾지 못한 줄은 빈 문자열이다 (채점 참고에 넣지 않는다).
  *
@@ -418,7 +471,8 @@ export function passageForm(row) {
   if (!head || !sentence || !hasSlot(head)) return ''
   const plain = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase()
   const surface = String(row.surface || '').trim()
-  const found = (surface && plain(surface) !== plain(head) && findWholeWord(sentence, surface)) || fillSlots(head, sentence)
+  const stored = surface && plain(surface) !== plain(head) && fillsEverySlot(head, surface) && findWholeWord(sentence, surface)
+  const found = stored || fillSlots(head, sentence)
   return found && plain(found) !== plain(head) ? found : ''
 }
 

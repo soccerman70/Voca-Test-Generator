@@ -2379,5 +2379,49 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 — 생성: PART I 점검 호출은 한 번 그대로, 점검이 빈손이어도 채점 참고에 ${withRival.length}문항`, flow34.sent.length === 1 && flow34.sent[0].part === 'I' && partOneNotes(flow34.out.byPart.I.result, partI34).length === withRival.length, `호출 ${flow34.sent.length}`)
 }
 
+/* 35. PART I "(지문 원문)도 정답" — 자리 말을 모두 채운 꼴만 --------- */
+console.log('\n[35] PART I 지문 원문 줄 — 저장된 형태도 자리 말을 모두 채운 꼴일 때만 싣는다')
+// 저장된 형태(surface)가 표제어와 다르고 출처 문장에 있어도, 자리 말이 빠졌으면 싣지 않는다
+check('수동태라 자리 말이 빠진 꼴 — 낱말 수가 표제어보다 적다',
+  formOf('regard A as B', 'He was regarded as a hero.', 'regarded as') === '' && formOf('take A for granted', 'Clean water is taken for granted.', 'taken for granted') === '' && formOf('set A apart', 'The house was set apart from the rest.', 'set apart') === '',
+  [formOf('regard A as B', 'He was regarded as a hero.', 'regarded as'), formOf('take A for granted', 'Clean water is taken for granted.', 'taken for granted')].join('|'))
+check('수동태 앞머리(be · have been)까지 저장돼 낱말 수가 같아도 싣지 않는다',
+  formOf('take A for granted', 'Clean water is taken for granted.', 'is taken for granted') === '' && formOf('set A apart', 'The house was set apart from the rest.', 'was set apart') === '' && formOf('hold A accountable', 'He has been held accountable.', 'has been held accountable') === '',
+  [formOf('take A for granted', 'Clean water is taken for granted.', 'is taken for granted'), formOf('hold A accountable', 'He has been held accountable.', 'has been held accountable')].join('|'))
+check('한 낱말만 저장된 꼴 · 자리 말이 뒤로 밀린 꼴', formOf('turn A into B', 'They kept turning waste into fuel.', 'turning') === '' && formOf('take A into account', 'The plan takes into account the cost.', 'takes into account') === '')
+check('자리 말이 아닌 낱말이 빠진 꼴 · 낱말이 끼어든 꼴', formOf('keep A at bay', 'They kept them at home.', 'kept them at') === '' && formOf("find one's footing", 'They find their own footing.', 'find their own footing') === '',
+  [formOf('keep A at bay', 'They kept them at home.', 'kept them at'), formOf("find one's footing", 'They find their own footing.', 'find their own footing')].join('|'))
+// 채운 꼴은 그대로 싣는다 — 양끝의 "아무 말" 자리, 불규칙 변화, be 로 시작하는 표제어도
+check('채운 꼴 — 양끝이 "아무 말" 자리여도 저장된 형태가 채웠으면 싣는다', formOf('regard A as B', 'They regard him as a hero.', 'regard him as a hero') === 'regard him as a hero' && formOf('turn A into B', 'They turned waste into fuel.', 'turned waste into fuel') === 'turned waste into fuel')
+check('채운 꼴 — 맨 앞 동사의 불규칙 변화(took · held · made)',
+  formOf('take A for granted', 'They took it for granted.', 'took it for granted') === 'took it for granted' && formOf("hold one's ground", 'They held their ground.', 'held their ground') === 'held their ground' && formOf("make it one's business", 'They made it their business.', 'made it their business') === 'made it their business',
+  formOf('take A for granted', 'They took it for granted.', 'took it for granted'))
+check('채운 꼴 — be · have 로 시작하는 표제어', formOf('be beside oneself', 'She was beside herself.', 'was beside herself') === 'was beside herself' && formOf('have A in common', 'They had little in common.', 'had little in common') === 'had little in common',
+  [formOf('be beside oneself', 'She was beside herself.', 'was beside herself'), formOf('have A in common', 'They had little in common.', 'had little in common')].join('|'))
+check('맨 앞 낱말이 첫 글자도 다르면 그 동사의 꼴로 보지 않는다', formOf("hold one's ground", 'They kept their ground.', 'kept their ground') === '')
+check('저장된 형태가 채운 꼴이 아니어도, 출처 문장에 채운 꼴이 따로 있으면 그것을 싣는다',
+  formOf('set A apart', 'It was set apart, and its colors set the old bridge apart from the rest.', 'set apart') === 'set the old bridge apart', formOf('set A apart', 'It was set apart, and its colors set the old bridge apart from the rest.', 'set apart'))
+// 문항 · 정답해설 — 자리 말이 빠진 꼴은 채점 참고에 실리지 않는다
+const passiveRow = { id: 'ps1', headword: 'regard A as B', surface: 'regarded as', sentence: 'He was regarded as a hero.', pos: '구', meaning: '뜻 가' }
+const filledRow = { id: 'ps2', headword: 'take A for granted', surface: 'took it for granted', sentence: 'They took it for granted.', pos: '구', meaning: '뜻 나' }
+const slotI = buildPartI([passiveRow, filledRow])
+check('PART I 문항 — 빠진 꼴은 original 이 비고, 채운 꼴은 실린다', slotI[0].original === '' && slotI[1].original === 'took it for granted', slotI.map((q) => q.original).join('|'))
+const slotDoc = await answerDocText({ partI: slotI })
+check('정답해설 — 채운 꼴만 "(지문 원문)도 정답"', slotDoc.includes('2. take A for granted took it for granted(지문 원문)도 정답') && !slotDoc.includes('regarded as') && slotDoc.split('지문 원문').length === 2, slotDoc.slice(slotDoc.indexOf('채점 참고'), slotDoc.indexOf('채점 참고') + 110))
+check('정답해설 — 빠진 꼴뿐이면 채점 참고가 없다', !(await answerDocText({ partI: buildPartI([passiveRow]) })).includes('채점 참고'))
+for (const { n, book } of BOOKS) {
+  const slotRows = book.filter((r) => hasSlot(r.headword))
+  // 채운 말을 뺀 형태로 저장된 단어장 — hold their vex… → hold vex… (출처 문장에도 그렇게 나온다)
+  const dropFiller = (r) => {
+    const surface = r.surface.split(' ').filter((w) => !['their', 'themselves'].includes(w)).join(' ')
+    return { ...r, surface, sentence: `They ${surface} there.` }
+  }
+  check(`${n}줄 — 자리 말 표제어 ${slotRows.length}개: 채운 꼴은 그대로 싣고, 채운 말이 빠진 꼴은 싣지 않는다`,
+    slotRows.every((r) => passageForm(r) === r.surface) && slotRows.every((r) => dropFiller(r).surface !== r.surface && passageForm(dropFiller(r)) === ''),
+    slotRows.slice(0, 2).map((r) => `${dropFiller(r).surface}→"${passageForm(dropFiller(r))}"`).join(' · '))
+  const partI35 = buildPartI(slotRows.map(dropFiller))
+  check(`${n}줄 — 채운 말이 빠진 꼴뿐이면 PART I 문항에도 정답해설에도 지문 원문 줄이 없다`, partI35.every((q) => q.original === '') && !(await answerDocText({ partI: partI35 })).includes('지문 원문'))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

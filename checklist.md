@@ -1615,3 +1615,15 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
       뜻을 좁힌 문항, 프롬프트 문구(검수에서 걸린 낱말은 없음), 80줄 · 100줄 단어장(점검 호출은 한 번 그대로)
 - [x] lint · 스모크 테스트 712건 통과
 - [x] README · quiz-spec (PART I · 6장 표)
+
+## 3. PART I "(지문 원문)도 정답" 줄 — 자리 말을 모두 채운 꼴만
+
+- [x] `quizRules.js` — 맞춰 보는 도구를 `slotMatcher` 로 떼고, 저장된 형태에 대는 `fillsEverySlot`(형태의 낱말을 남김없이 써서 표제어와 하나씩 맞아야 한다).
+      `passageForm` 의 1번(저장된 surface)이 이 기준을 통과할 때만 그 형태를 쓴다. 탈락하면 2번(출처 문장에서 찾기)으로 넘어간다
+- [x] 저장된 형태의 맨 앞 낱말은 불규칙 변화까지 받는다(`irregularOf` — 첫 글자가 같을 때, be 는 따로). 동사 앞머리(be · have · do · get · 조동사)는 받지 않는다
+- [x] 실제 단어장 20개의 자리 말 표제어 19개 — 채운 꼴 11개는 그대로(`made it their business` 포함), 빠진 꼴 8개가 빠짐
+      (`looked upon as` · `kept on the payroll` · `takes into account` · `taken into account` · `confronted with` · `presented with` · `funneling` · `find their domestic footing`)
+- [x] 스모크 테스트 [35] 16건 — 수동태로 자리 말이 빠진 꼴 · 앞머리까지 저장된 꼴 · 한 낱말 · 낱말이 빠지거나 끼어든 꼴은 싣지 않음,
+      양끝 "아무 말" 자리 · 불규칙 변화 · be/have 표제어의 채운 꼴은 실림, 문항 · 정답해설, 80줄 · 100줄 단어장
+- [x] 기존 (4) 테스트 그대로 통과 · lint · 스모크 테스트 728건 통과
+- [x] README · quiz-spec (PART I)
