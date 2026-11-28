@@ -2255,5 +2255,54 @@ check('정답해설 머리도 같은 표기', ah32 === '2027 겨울학기 실력
 const testDocText = (await mammoth.extractRawText({ buffer: await Packer.toBuffer(buildTestDoc({ title: '[단어장] 2027 겨울학기 실력반 Week 04', head: { year: '2026', klass: '', week: '' }, partI: [], partINotes: [], partIV: { items: [], choices: [] }, partIVTexts: [], gen: { byPart: {}, choices: {} } })) })).value.replace(/\s+/g, ' ')
 check('시험지 문서의 머리글 — 2027 겨울학기 실력반 · Week 04', testDocText.includes('2027 겨울학기 실력반') && testDocText.includes('Week 04') && !testDocText.includes('[단어장]') && !testDocText.includes('_____반') && !testDocText.includes('2026'), testDocText.slice(0, 90))
 
+/* 33. 배정 — 빠진 지문부터 ------------------------------------------- */
+console.log('\n[33] 배정 — 같은 조건이면 빠진 지문의 말부터, 그래도 남으면 지문 이름을 알린다')
+const { missedPassages } = await import('../src/lib/quizAllocate.js')
+/** 명사만 든 단어장 — 지문마다 size 줄. PART VI(5) · I(10)만 채워진다. 시드 없이(단어장 순서대로) 배정해 순서를 눈으로 따라갈 수 있다 */
+const nounBook = (sizes, change = (row) => row) =>
+  sizes.flatMap((size, p) => Array.from({ length: size }, (_, k) => change({ ...capRow(`m${p + 1}-${k}`, stemOf(400 + p * 12 + k), '명', p + 1), passageLabel: `M-${p + 1}` })))
+const labelsOf = (list) => list.map((r) => r.passageLabel).join()
+const evenBook = nounBook([5, 5, 5, 5, 5, 5, 5, 5])
+const even = allocate(evenBook)
+check('PART VI — 한 번에 고르는 다섯도 빠진 지문에서 하나씩', labelsOf(even.parts.VI) === 'M-1,M-2,M-3,M-4,M-5', labelsOf(even.parts.VI))
+check('PART I — 아직 문항이 없는 지문 셋의 말을 먼저 고른다', labelsOf(even.parts.I.slice(0, 3)) === 'M-6,M-7,M-8', labelsOf(even.parts.I))
+check('그 뒤는 단어장 순서대로 · 지문 상한 안에서', even.parts.I.slice(3).map((r) => r.id).join() === 'm1-1,m1-2,m2-1,m2-2,m3-1,m3-2,m4-1', even.parts.I.slice(3).map((r) => r.id).join())
+check('여덟 지문이 모두 나온다 — 알릴 지문이 없다', missedPassages(evenBook, even.parts).length === 0, missedPassages(evenBook, even.parts).join())
+check('빠진 지문의 이름은 단어장 순서대로', missedPassages(evenBook, { I: evenBook.filter((r) => !['M-7', 'M-2'].includes(r.passageLabel)) }).join() === 'M-2,M-7')
+const unlabeled = evenBook.map((r) => ({ ...r, passageLabel: '' }))
+check('출처 칸이 없으면 지문 번호가 이름이다', missedPassages(unlabeled, { I: unlabeled.filter((r) => r.passageNo !== 3) }).join() === '3')
+
+// PART 별 선호보다 뒤 — 넷째 지문의 말이 모두 하이픈 조어면(PART VI · I 이 미루는 말) 그 지문을 채우려고 조어를 앞당기지 않는다
+const compoundBook = nounBook([10, 10, 10, 3], (row) => (row.passageNo === 4 ? { ...row, headword: `${row.headword}-made`, surface: `${row.headword}-made` } : row))
+const compound = allocate(compoundBook)
+check('PART 별 선호가 먼저 — 미루는 말뿐인 지문은 빠진 채로 둔다 (35문항 가운데 채운 15문항에 없다)',
+  compound.parts.VI.length === 5 && compound.parts.I.length === 10 && ![...compound.parts.VI, ...compound.parts.I].some((r) => r.passageNo === 4), labelsOf([...compound.parts.VI, ...compound.parts.I]))
+check('그래도 남은 지문은 이름을 알린다', missedPassages(compoundBook, compound.parts).join() === 'M-4', missedPassages(compoundBook, compound.parts).join())
+const plainFourth = nounBook([10, 10, 10, 3])
+check('같은 조건의 말이면 넷째 지문도 나온다', missedPassages(plainFourth, allocate(plainFourth).parts).length === 0 && allocate(plainFourth).parts.VI.some((r) => r.passageNo === 4))
+
+// 어족보다 뒤 — 넷째 지문의 하나뿐인 말이 이미 뽑은 말과 같은 어족이면 뽑지 않는다
+const kinBook = nounBook([10, 10, 10, 1], (row) => (row.passageNo === 4 ? { ...row, headword: `un${stemOf(400)}`, surface: `un${stemOf(400)}` } : row))
+const kin = allocate(kinBook)
+check('어족이 먼저 — 이미 뽑은 말과 같은 어족뿐인 지문은 빠진 채로 둔다',
+  picked(kin).some((r) => r.headword === stemOf(400)) && !picked(kin).some((r) => r.passageNo === 4) && missedPassages(kinBook, kin.parts).join() === 'M-4', picked(kin).map((r) => r.headword).join())
+
+// 지문 상한보다 뒤 — 빠진 지문의 첫 문항은 상한(표제어 수의 절반, 올림)에 걸릴 일이 없다. 섞어 배정해도 다른 규칙은 그대로다
+for (const { n, book } of BOOKS) {
+  let missedTotal = 0, withMissed = 0, broken = 0
+  for (const seed of SEEDS) {
+    const a = allocate(book, { seed })
+    const missed = missedPassages(book, a.parts)
+    missedTotal += missed.length
+    if (missed.length) withMissed += 1
+    if (!a.ok || picked(a).length !== 35 || overCap(book, a).length || lonePos(a.parts.VI) || new Set(ivPassagesOf(a)).size !== 5) broken += 1
+  }
+  // 80줄은 지문 15개 · 100줄은 지문 24개 — 섞기만 하던 때는 평균 0.38개 · 4.14개가 빠졌다 (같은 단어장 · 같은 시드로 잼)
+  check(`${n}줄 — 빠진 지문이 거의 없다 (200번 배정에 평균 ${(missedTotal / SEEDS.length).toFixed(2)}개)`, missedTotal / SEEDS.length <= (n === 80 ? 0.05 : 0.5), `빠진 지문이 있는 시험지 ${withMissed}`)
+  check(`${n}줄 — 35문항 · 지문 상한 · PART IV 다섯 지문 · PART VI 품사는 그대로`, broken === 0, `어긋난 시험지 ${broken}`)
+  const unknownBook = book.map((r) => ({ ...r, passageNo: '', passageLabel: '' }))
+  check(`${n}줄 — 출처가 없는 단어장은 이 규칙을 건너뛴다 (알릴 지문도 없다)`, SEEDS.slice(0, 30).every((seed) => allocate(unknownBook, { seed }).ok && missedPassages(unknownBook, allocate(unknownBook, { seed }).parts).length === 0))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

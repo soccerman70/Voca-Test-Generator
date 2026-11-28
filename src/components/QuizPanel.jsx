@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, DOC_TITLE_MAX } from '../store.js'
-import { allocate, allocateShuffled, verbForm, FORM_LABEL, PARTS, shortageAdvice } from '../lib/quizAllocate.js'
+import { allocate, allocateShuffled, verbForm, FORM_LABEL, PARTS, shortageAdvice, missedPassages } from '../lib/quizAllocate.js'
 import { buildPartI, buildPartIV, renderPartIVItem } from '../lib/quizBuild.js'
 import {
   generateQuizParts,
@@ -123,6 +123,8 @@ function QuizBody({ quiz }) {
   )
   const fixes = new Set(advice.map((a) => a.fix))
   const shortageId = `shortage-${quiz.id}`
+  // 한 문항도 나오지 않은 지문. 배정이 그런 지문의 말을 먼저 고르지만 다른 규칙을 깨면서까지 채우지는 않아 남을 수 있다
+  const missed = useMemo(() => missedPassages(rows, parts), [rows, parts])
 
   // 문항별로 앞뒤 문장을 몇 개까지 붙였는지. 맥락이 모자란지는 읽어봐야 알 수 있어 사람이 정한다.
   const adjust = (rowId, side, delta) =>
@@ -368,7 +370,8 @@ function QuizBody({ quiz }) {
         <div className="quiz-body">
           <p className="hint" style={{ margin: 0 }}>
             조건이 까다로운 PART 부터 낱말을 나눠 담습니다. 같은 말은 형태만 달라도 한 시험지에 두 번 나오지
-            않습니다. 한 지문에서는 그 지문 표제어의 절반까지만 뽑습니다(문항 수를 못 채울 때만 더 뽑습니다).{' '}
+            않습니다. 한 지문에서는 그 지문 표제어의 절반까지만 뽑습니다(문항 수를 못 채울 때만 더 뽑습니다). 같은
+            조건이면 아직 문항이 없는 지문의 말을 먼저 고릅니다.{' '}
             {/* 시드가 없는 것은 첫 시험지를 섞지 않던 때(11/27 이전)에 만들어 보관된 시험지뿐이다 */}
             {quiz.seed == null
               ? '섞지 않고 단어장 순서대로 배정한 예전 시험지라 문항이 단어장 앞쪽에 몰려 있습니다. 다시 배정하면 섞어서 뽑습니다.'
@@ -385,6 +388,16 @@ function QuizBody({ quiz }) {
                 : '아직 문항을 만들지 않았으므로 이 시험지의 배정을 무작위로 바꿉니다.'}
             </span>
           </div>
+
+          {/* 지문 상한 · 어족 · PART 별 조건을 지키고도 채우지 못한 지문 — 이름을 알려 사람이 다시 배정할지 정하게 한다 */}
+          {missed.length > 0 && (
+            <div className="notice-box missed-passages">
+              <strong>한 문항도 나오지 않은 지문 {missed.length}개</strong> —{' '}
+              {missed.map((name) => (/^\d+$/.test(name) ? `지문 ${name}` : name)).join(' · ')}. 다른 배정 규칙(지문 상한 · 어족
+              · PART 별 조건)을 지키면서는 이 지문의 말을 넣지 못했습니다. <strong>{gen ? '새 시험지로 다시 배정' : '배정 다시 하기'}</strong>
+              로 바꿔 볼 수 있습니다.
+            </div>
+          )}
 
           {PARTS.map((p) => (
             <PartRow

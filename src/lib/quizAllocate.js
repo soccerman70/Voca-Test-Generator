@@ -181,6 +181,12 @@ export function passageLoads(rows, parts) {
   return [...loads.values()].map((l) => ({ ...l, cap: passageCap(l.total) }))
 }
 
+/**
+ * 한 문항도 나오지 않은 지문의 이름 — 단어장에 나온 순서대로. 화면이 배정 결과에 노란 줄로 알린다.
+ * 배정은 그런 지문의 말을 먼저 고르지만(allocate 의 take), 지문 상한 · 어족 · PART 별 선호를 깨면서까지 채우지는 않아 남을 수 있다.
+ */
+export const missedPassages = (rows, parts) => passageLoads(rows, parts).filter((l) => l.drawn === 0).map((l) => l.passage)
+
 const isPhraseRow = (row) => row.pos === '구' || isPhrase(row.surface || row.headword)
 const isVerbRow = (row) => row.pos === '동' && !isPhraseRow(row)
 /** PART IV 에 쓸 수 있는 동사 — 출처 문장에 문항 빈칸이 남아 있지 않아야 한다 */
@@ -256,7 +262,10 @@ export function allocate(rows, { seed } = {}) {
     if (familyOf.has(row)) drawnFamilies.add(familyOf.get(row))
   }
 
-  /** 뽑는 차례 [지문 상한을 지키는가, 새 어족만 뽑는가] — 앞 차례로 모자랄 때만 다음 차례로 간다 */
+  /**
+   * 뽑는 차례 [지문 상한을 지키는가, 새 어족만 뽑는가] — 앞 차례로 모자랄 때만 다음 차례로 간다.
+   * 순위는 지문 상한 → 어족 → PART 별 선호 → 빠진 지문 → 섞은 순서다. 빠진 지문은 맨 안쪽(take)에서만 본다
+   */
   const PHASES = [
     [true, true],
     [true, false],
@@ -265,22 +274,38 @@ export function allocate(rows, { seed } = {}) {
   ]
 
   /**
+   * 빠진 지문 — 아직 한 문항도 나오지 않은 지문의 줄인지. 어느 지문인지 모르는 줄은 아니다 (먼저 고를 까닭이 없다).
+   * 섞기만 하면 시험지마다 지문 두세 개가 통째로 빠진다. 같은 조건의 말이 여럿이면 이런 지문의 말부터 고른다 (take).
+   */
+  const fromMissed = (row) => {
+    const passage = passageKey(row)
+    return Boolean(passage) && !drawnFrom.get(passage)
+  }
+
+  /**
    * 조건에 맞는 것을 need 개까지 고르고 대장에 올린다.
    * 이미 오른 말과 굴절형이 겹치면 건너뛴다 — 한 번의 선택 안에서도 마찬가지다.
    * (같은 표제어가 societies / society 처럼 두 줄로 들어와 있을 수 있다)
    * capped 면 지문 상한에 닿은 지문의 줄은 건너뛴다.
+   *
+   * 두 번 훑는다 — 먼저 빠진 지문의 줄만, 그다음 나머지. 한 줄을 뽑으면 그 지문은 더는 빠진 지문이 아니라
+   * 첫 바퀴에서는 지문마다 하나씩만 뽑힌다. 이 선호는 **가장 뒤 순위**다: 조건(fits) · 지문 상한 · 어족 · PART 별 선호를
+   * 모두 통과한 말 가운데서만 순서를 바꾼다. 그 규칙들을 깨면서까지 빠진 지문을 채우지는 않는다.
    */
   const take = (fits, need, capped) => {
     const picked = []
-    for (const row of pool) {
-      if (picked.length >= need) break
-      if (!fits(row)) continue
-      if (capped && !underCap(row)) continue
-      const key = inflectionKey(row.headword)
-      if (!key || ledger.has(key)) continue
-      ledger.add(key)
-      countDraw(row)
-      picked.push(row)
+    for (const missedOnly of [true, false]) {
+      for (const row of pool) {
+        if (picked.length >= need) break
+        if (missedOnly && !fromMissed(row)) continue
+        if (!fits(row)) continue
+        if (capped && !underCap(row)) continue
+        const key = inflectionKey(row.headword)
+        if (!key || ledger.has(key)) continue
+        ledger.add(key)
+        countDraw(row)
+        picked.push(row)
+      }
     }
     return picked
   }
@@ -321,14 +346,21 @@ export function allocate(rows, { seed } = {}) {
   const takeNoLonePos = (fits, tiers) => {
     const seen = new Set()
     const ordered = []
+    // 같은 선호 안에서는 빠진 지문의 말을 앞에 둔다 — 지문마다 맨 앞의 한 줄만 (그 줄을 뽑으면 그 지문은 더는 빠진 지문이 아니다).
+    // 조합은 앞쪽 말들로 된 것을 고르므로, 품사 규칙이 서는 조합 가운데 빠진 지문을 더 많이 채우는 쪽이 뽑힌다
+    const led = new Set()
+    const leads = (row) => fromMissed(row) && !led.has(passageKey(row)) && Boolean(led.add(passageKey(row)))
     ;[...tiers, () => true].forEach((prefer, tier) => {
+      const fitting = []
       for (const row of pool) {
         if (!row.pos || !fits(row) || !prefer(row)) continue
         const key = inflectionKey(row.headword)
         if (!key || ledger.has(key) || seen.has(key)) continue
         seen.add(key)
-        ordered.push({ row, tier, rank: ordered.length })
+        fitting.push(row)
       }
+      const front = new Set(fitting.filter(leads))
+      for (const row of [...front, ...fitting.filter((r) => !front.has(r))]) ordered.push({ row, tier, rank: ordered.length })
     })
 
     const bestOf = (items, capped, fresh) => {
@@ -502,6 +534,8 @@ export function allocate(rows, { seed } = {}) {
  * 섞지 않으면 여섯 PART 가 모두 단어장 앞에서부터 채워, 35문항이 앞 35줄 안팎에서 끝난다. 단어장 순서가 곧
  * 지문 순서라 뒤쪽 지문은 한 문항도 나오지 않는다 (11/27 내려받기 폴더 단어장 21개로 잼 — 섞지 않으면 문항의
  * 92% 가 단어장 앞 40% 에서 나오고 지문 18.5개 중 9.3개가 빠진다. 섞으면 5등분이 20% 씩이고 2.4개가 빠진다).
+ * 섞기만 해서 남던 빠진 지문은 "같은 조건이면 빠진 지문의 말부터" 로 줄인다 (allocate 의 take — 11/29 검수 단어장 여덟 개로
+ * 잰 값은 시험지마다 평균 2.1개 → 0.1개). 그래도 남은 지문은 화면이 이름을 알린다 (missedPassages).
  *
  * 시드를 받지 않고 여기서 뽑는다 — 시험지를 만드는 쪽이 시드를 빠뜨려 섞지 않고 배정할 길을 두지 않는다.
  * 뽑은 시드는 돌려준다. allocate(rows, { seed }) 에 넣으면 같은 배정이 다시 나온다.
