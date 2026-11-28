@@ -1638,3 +1638,19 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
 - [x] lint · 스모크 테스트 750건 통과
 - [x] README · quiz-spec (PART II · 8장)
 - [ ] 파생어인 경우는 PART 간 겹침(`familyLeaks`)도 같은 것을 짚어 두 줄이 뜬다 — 그대로 둠 (context-notes)
+
+## 확인 — 실제 호출 · 화면
+
+- [x] 실제 AI 호출 (Opus 5.5 · high, 프롬프트를 바꾼 PART I 점검 · PART II 만) — 단어장마다 호출 2번 그대로, 다시 만들기 없음
+  - 완성반 Week04 시드 1: 31초 (PART I 점검 26초 · PART II 14초). PART II 보기 `self-conscious` — 다섯 정답의 쓰지 말 말 17개에 없음, 검사 0건.
+    PART I 은 낱말 수가 같은 단어장 유의어 둘(`zero in` · `get out of hand`)을 점검이 올려 한 줄씩만 실림
+  - 실력반 Week04 시드 1: 32초 (27초 · 10초). PART II 보기 `intrapersonal` — 쓰지 말 말 11개에 없음, 검사 0건.
+    PART I 은 `to the degree that` · `arise from` · `result from` 을 점검이 올림
+  - 완성반 Week04 시드 22 (뜻이 쉼표로 둘인 문항 포함): 24초. `원자재, 상품` → commodity 에 단어장 유의어 `goods`(한 뜻에 맞고 한 낱말)를 올림,
+    `raw material`(두 낱말)은 올리지 않음
+- [x] 화면 구동 (headless Chrome) 11건 — 빠진 지문 알림(`W4-8` · 왼쪽 노란 선 · 빠진 지문이 없으면 알림도 없음), 배정 안내 글,
+      문항을 만들기 전에도 PART I 칸에 낱말 수가 같은 단어장 유의어 두 문항, 자리 말이 빠진 꼴(`look upon A as B` · 저장된 형태 `looked upon as`)에 지문 원문 표시 없음,
+      문항을 만든 뒤 점검이 올린 말과 한 줄에(같은 말은 한 번). 콘솔 오류 없음
+- [x] 알림 모양 — 처음에는 회색 알림 상자(`notice-box`)였다. 검사에 걸린 PART 와 같은 왼쪽 노란 선(`quiz-part short`)으로 바꿈
+- [x] lint · 빌드 · 스모크 테스트 750건 통과 (673 → [33] 16 · [34] 23 · [35] 16 · [36] 22)
+- [ ] 뜻이 쉼표로 여럿이고 단어장 유의어가 있는 표제어는 검수 단어장 여덟 개에 0~8개뿐이라, (나) 문구는 실제 호출 한 번(문항 하나)으로만 확인함
