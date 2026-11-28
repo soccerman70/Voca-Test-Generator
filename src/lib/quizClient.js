@@ -145,9 +145,13 @@ export function resolveHints(result, payload) {
  * 섞인 선지 옆에 남의 이유가 붙고, 끝자리 오답은 이유 없이 남아 정답해설에서 빠진다. 섞기 전에 모자란 칸은 비워 채우고
  * 남는 칸은 버린다. 비어 있는 오답 이유는 검사(checkV)가 짚고, 정답해설에도 빈 채로 드러난다(wrongReasons).
  * roles 가 아예 없으면 그대로 둔다 — 검사가 "표시가 없음" 으로 짚는다.
+ *
+ * 정답 번호도 여기서 숫자로 바꾼다. AI 가 번호를 글자("2")로 보내면 `canReorder` 가 정수가 아니라며 그 문항을 섞지 않았다 —
+ * 아무 알림 없이 AI 가 낸 자리 그대로 실렸다. 숫자로 바꿔도 못 섞는 문항(선지 밖의 번호 · 숫자가 아닌 값)은 검사가 짚는다.
  */
 export function alignPartV(result) {
   for (const it of result?.items || []) {
+    if (Array.isArray(it?.answers)) it.answers = it.answers.map((n) => (typeof n === 'string' && n.trim() ? Number(n) : n))
     if (!Array.isArray(it?.choices)) continue
     const fit = (list) => it.choices.map((_, k) => (Array.isArray(list) ? list[k] ?? '' : ''))
     if (Array.isArray(it.roles)) it.roles = fit(it.roles)
@@ -359,6 +363,9 @@ function checkV(result, payload) {
     if (answers.length > 3) issues.push(`정답이 ${answers.length}개인 문항이 있음 (1~3개)`)
 
     const no = `${26 + index}번`
+
+    // 선지 자리는 코드가 다시 놓는다(arrangePartV). 정답 번호를 읽을 수 없는 문항은 섞지 못해 AI 가 낸 자리 그대로다
+    if (!canReorder(it)) issues.push(`${no} — 선지를 섞지 못함 (정답 번호가 숫자가 아니거나 선지 밖) — AI 가 낸 자리 그대로`)
 
     // 단어장은 나눠 준 뒤 고칠 수 없다 — 그 표제어의 단어장 유의어를 오답으로 쓰면 시험이 단어장과 부딪힌다.
     // 굴절형까지 같은 말로 본다. 재료가 없거나 유의어 칸이 빈 표제어는 견줄 것이 없다

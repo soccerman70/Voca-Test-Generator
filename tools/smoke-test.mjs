@@ -1905,5 +1905,39 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (8) 생성 — 넘긴 이름이 없으면 재료에도 없고 검사도 건너뛴다`, !('names' in bare.sent[0].payload) && !bare.out.byPart.VI.issues.some((x) => x.includes('이름을 다시 씀')))
 }
 
+// (9) PART V 선지 섞기 — 정답 번호가 글자로 와도 섞고, 그래도 못 섞은 문항은 짚는다
+const unshuffled = (result, payload) => checkPart('V', result, payload).filter((x) => x.includes('선지를 섞지 못함'))
+for (const { n, book } of BOOKS) {
+  const payload = payloadsOf(allocate(book, { seed: n }).parts).V
+  const texted = () => {
+    const made = fakeV(payload)
+    for (const it of made.items) it.answers = it.answers.map(String)
+    return made
+  }
+  const orderOf = (result) => result.items.map((it) => `${it.id}:${it.choices.join('/')}`).sort().join(' ')
+  const asGiven = orderOf(fakeV(payload))
+  // 고치기 전 — 정답 번호가 글자면 어느 문항도 섞이지 않았다
+  check(`${n}줄 (9) 정답 번호가 글자인 채로 섞으면 선지가 AI 가 낸 자리 그대로다`, [1, 2, 3].every((s) => orderOf(arrangePartV(texted(), rng(n + s))) === asGiven))
+  const fixed = arrangePartV(alignPartV(texted()), rng(n))
+  const ownAll = (it) => it.choices.every((c, k) => it.reasons[k] === (it.answers.includes(k + 1) ? '' : `이유 ${c}`))
+  check(`${n}줄 (9) 숫자로 바꾼 뒤에는 다섯 문항 모두 섞인다 — 정답 번호 · 이유가 선지를 따라간다`,
+    fixed.items.every((it) => it.answers.every(Number.isInteger) && ownAll(it)) && orderOf(fixed) !== asGiven && unshuffled(fixed, payload).length === 0,
+    unshuffled(fixed, payload).join(' · '))
+  // 숫자로 못 바꾸는 번호 · 선지 밖의 번호 — 그 문항만 그대로 두고 짚는다
+  const broken9 = texted()
+  const [first, second] = broken9.items.map((it) => it.id)
+  broken9.items[0].answers = ['둘째']
+  broken9.items[1].answers = ['2', '9']
+  const kept9 = arrangePartV(alignPartV(broken9), rng(n))
+  const still = (id) => kept9.items.find((it) => it.id === id).choices.join('/') === fakeV(payload).items.find((it) => it.id === id).choices.join('/')
+  const flagged = unshuffled(kept9, payload)
+  check(`${n}줄 (9) 번호를 읽을 수 없는 두 문항은 그대로 두고 짚는다 — 나머지 셋은 섞는다`,
+    still(first) && still(second) && flagged.length === 2 && kept9.items.filter((it) => ![first, second].includes(it.id)).every(ownAll), flagged.join(' · '))
+  const flow9 = await withFetch([texted(), { items: [] }], () => generateQuizParts({ parts: allocate(book, { seed: n }).parts, model: 'm', effort: 'e', only: ['V'] }))
+  check(`${n}줄 (9) 생성 — 글자로 온 정답 번호가 숫자로 저장되고 선지가 섞인다`,
+    flow9.out.byPart.V.result.items.every((it) => it.answers.every(Number.isInteger) && ownAll(it)) && orderOf(flow9.out.byPart.V.result) !== asGiven &&
+      !flow9.out.byPart.V.issues.some((x) => x.includes('선지를 섞지 못함')), flow9.out.byPart.V.issues.join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)
