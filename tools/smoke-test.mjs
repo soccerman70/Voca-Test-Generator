@@ -2180,5 +2180,46 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 (라) 생성 — 정답끼리 꼴이 같은 것은 한 줄로만 (두 번 싣지 않는다)`, dupOut.crossIssues.length === 1 && dupOut.crossIssues[0].includes('겹쳐 나옴'), dupOut.crossIssues.join(' · '))
 }
 
+/* 31. PART IV 다섯 문장은 서로 다른 지문에서 ------------------------- */
+console.log('\n[31] PART IV — 다섯 문장은 서로 다른 지문에서 고른다')
+const ivPassagesOf = (a) => a.parts.IV.map((r) => passageKey(r))
+const ivFormsOf = (a) => a.parts.IV.map((r) => verbForm(r.surface, r.headword))
+for (const { n, book } of BOOKS) {
+  let shared = 0
+  let bad = 0
+  for (const seed of SEEDS) {
+    const a = allocate(book, { seed })
+    if (new Set(ivPassagesOf(a)).size !== 5) shared += 1
+    if (!a.ok || a.parts.IV.length !== 5 || overCap(book, a).length || lonePos(a.parts.VI)) bad += 1
+  }
+  check(`${n}줄 — PART IV 다섯 문장이 모두 다른 지문에서 나온다 (200번 배정)`, shared === 0, `같은 지문이 겹친 시험지 ${shared}`)
+  check(`${n}줄 — 35문항 · 지문 상한 · PART VI 품사는 그대로`, bad === 0, `어긋난 시험지 ${bad}`)
+}
+// 형태마다 하나씩 고르면서 지문도 달라야 한다. 앞에서부터 집으면 원형이 지문 1을 먼저 쓰고, 지문 1에만 있는 3인칭 형태를 잃는다
+const verbAt = (id, stem, form, passageNo) => {
+  const surface = { base: stem, third: `${stem}s`, ing: `${stem}ing`, ed: `${stem}ed`, irregular: `${stem}t` }[form]
+  return { id, headword: stem, surface, pos: '동', meaning: `뜻 ${id}`, sentence: `They ${surface} it there.`, passageNo, derivatives: [], synonyms: [], antonyms: [] }
+}
+const formBook = [
+  verbAt('i1', stemOf(401), 'base', 1), verbAt('i2', stemOf(402), 'third', 1), verbAt('i3', stemOf(403), 'base', 2),
+  verbAt('i4', stemOf(404), 'ing', 3), verbAt('i5', stemOf(405), 'ed', 4), verbAt('i6', stemOf(406), 'irregular', 5),
+]
+const formFirst = allocate(formBook)
+check('형태 다섯 · 지문 다섯을 함께 지킨다 — 원형은 지문 2에서, 3인칭은 지문 1에서',
+  new Set(ivFormsOf(formFirst)).size === 5 && new Set(ivPassagesOf(formFirst)).size === 5 && formFirst.parts.IV.map((r) => r.id).sort().join() === 'i2,i3,i4,i5,i6',
+  formFirst.parts.IV.map((r) => `${r.id}(${verbForm(r.surface, r.headword)}·지문${r.passageNo})`).join(' '))
+check('섞어도 같다 (100번)', Array.from({ length: 100 }, (_, i) => allocate(formBook, { seed: i + 1 })).every((a) => new Set(ivFormsOf(a)).size === 5 && new Set(ivPassagesOf(a)).size === 5))
+// 동사가 세 지문에만 있다 — 서로 다른 지문에서 셋을 먼저 고르고, 다섯을 채우려고 같은 지문에서 둘을 더 뽑는다 (문항 수가 먼저)
+const fewPassages = allocate([verbAt('j1', stemOf(411), 'base', 1), verbAt('j2', stemOf(412), 'third', 1), verbAt('j3', stemOf(413), 'ing', 2), verbAt('j4', stemOf(414), 'ed', 2), verbAt('j5', stemOf(415), 'irregular', 3), verbAt('j6', stemOf(416), 'base', 3)])
+check('동사가 있는 지문이 셋뿐이면 다섯을 채우려고 같은 지문에서도 뽑는다 — 형태는 그대로 다섯', fewPassages.parts.IV.length === 5 && new Set(ivPassagesOf(fewPassages)).size === 3 && new Set(ivFormsOf(fewPassages)).size === 5,
+  fewPassages.parts.IV.map((r) => `${r.id}(${verbForm(r.surface, r.headword)}·지문${r.passageNo})`).join(' '))
+check('먼저 고른 셋은 서로 다른 지문이다', new Set(ivPassagesOf(fewPassages).slice(0, 3)).size === 3)
+// 어느 지문인지 모르는 줄에는 걸지 않는다
+const noPassage = allocate(['base', 'third', 'ing', 'ed', 'irregular'].map((form, i) => ({ ...verbAt(`k${i}`, stemOf(421 + i), form, undefined) })))
+check('출처가 없는 단어장은 그대로 다섯을 고른다', noPassage.parts.IV.length === 5 && new Set(ivFormsOf(noPassage)).size === 5)
+// 지문이 하나뿐인 단어장 — 이어 뽑을 때 이미 있는 형태를 또 집지 않는다
+const onePassage = allocate(['base', 'base', 'third', 'ing', 'ed', 'irregular'].map((form, i) => verbAt(`m${i}`, stemOf(431 + i), form, 7)))
+check('지문이 하나뿐이어도 형태 다섯을 채운다', onePassage.parts.IV.length === 5 && new Set(ivFormsOf(onePassage)).size === 5, ivFormsOf(onePassage).join())
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

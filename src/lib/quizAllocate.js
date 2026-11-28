@@ -74,8 +74,11 @@ export const FORM_LABEL = {
  * @param {(row) => boolean} [options.allowed] 뽑아도 되는 줄인지 (지문 상한). 안 되는 줄은 건너뛴다
  * @param {(row) => void} [options.onPick] 뽑을 때마다 부른다 (지문별 수를 센다)
  * @param {Array} [options.picked] 앞서 뽑아 둔 것. 주면 거기에 이어 담는다 — 상한을 풀고 모자란 만큼 더 뽑을 때
+ * @param {(row) => string} [options.apartBy] 뽑는 줄끼리 이 값(지문 이름)이 겹치면 안 될 때. 주면 형태마다 하나씩 고르기 전에
+ *   형태와 지문을 먼저 짝짓는다 — 앞에서부터 집으면 한 형태의 동사가 이미 쓴 지문에만 남아 그 형태를 잃는다.
+ *   겹치지 않게 하는 일 자체는 allowed 가 맡는다 (부르는 쪽이 이미 뽑은 줄과 견준다).
  */
-function takeDiverseVerbs(candidates, need, ledger, { allowed = () => true, onPick = () => {}, picked = [] } = {}) {
+function takeDiverseVerbs(candidates, need, ledger, { allowed = () => true, onPick = () => {}, picked = [], apartBy = null } = {}) {
   const showsForm = (sentence, row) => Boolean(row.surface && findWholeWord(String(sentence || ''), row.surface))
   const clashes = (row, others) => others.some((p) => showsForm(p.sentence, row) || showsForm(row.sentence, p))
   const byForm = new Map()
@@ -85,10 +88,44 @@ function takeDiverseVerbs(candidates, need, ledger, { allowed = () => true, onPi
     byForm.get(form).push(row)
   }
 
+  if (apartBy) {
+    // 아직 없는 형태마다 서로 다른 지문의 동사를 하나씩 — 가장 많은 형태가 살도록 짝을 맞춘다 (이분 매칭).
+    // 후보 순서(섞은 순서)의 앞쪽부터 맞춰 보므로 시험지마다 달라진다. 어느 지문인지 모르는 줄은 저마다 다른 지문으로 친다
+    const usable = (row) => Boolean(inflectionKey(row.headword)) && !ledger.has(inflectionKey(row.headword)) && allowed(row) && !clashes(row, picked)
+    const have = new Set(picked.map((p) => verbForm(p.surface, p.headword)))
+    const formAt = new Map() // 지문 → 그 지문을 쓰는 형태
+    const rowFor = new Map() // 형태 → 고른 줄
+    const assign = (form, tried) => {
+      for (const row of byForm.get(form)) {
+        if (!usable(row)) continue
+        const at = apartBy(row) || row
+        if (tried.has(at)) continue
+        tried.add(at)
+        if (!formAt.has(at) || assign(formAt.get(at), tried)) {
+          formAt.set(at, form)
+          rowFor.set(form, row)
+          return true
+        }
+      }
+      return false
+    }
+    for (const form of byForm.keys()) if (!have.has(form)) assign(form, new Set())
+    for (const row of rowFor.values()) {
+      // 짝을 맞춘 뒤 다시 본다 — 서로의 문장에 정답 형태가 드러나거나 어족이 겹치는 둘이 함께 짝지어졌을 수 있다
+      if (picked.length >= need || !usable(row)) continue
+      ledger.add(inflectionKey(row.headword))
+      onPick(row)
+      picked.push(row)
+    }
+  }
+
+  // 한 바퀴에 형태마다 하나씩. 앞서 뽑아 둔 것이 있으면 첫 바퀴에서는 이미 있는 형태를 건너뛴다 — 없는 형태부터 채운다
+  let covered = new Set(picked.map((p) => verbForm(p.surface, p.headword)))
   while (picked.length < need) {
     let addedThisRound = false
-    for (const list of byForm.values()) {
+    for (const [form, list] of byForm) {
       if (picked.length >= need) break
+      if (covered.has(form)) continue
       while (list.length) {
         const next = list.shift()
         const key = inflectionKey(next.headword)
@@ -102,7 +139,8 @@ function takeDiverseVerbs(candidates, need, ledger, { allowed = () => true, onPi
         break
       }
     }
-    if (!addedThisRound) break
+    if (!addedThisRound && !covered.size) break
+    covered = new Set()
   }
   return picked
 }
@@ -355,13 +393,20 @@ export function allocate(rows, { seed } = {}) {
 
   // IV — 동사. 어구는 형태 변형 문항에 맞지 않아 제외한다.
   // 출처 문장에 요약문 빈칸 (A)·(B) 가 남은 동사도 뺀다 — 문항에 빈칸이 둘 찍힌다 (Week 09 검수 24번)
+  //
+  // 다섯 문장은 **서로 다른 지문**에서 고른다. PART IV 는 지문 문장을 그대로 싣는데, 같은 지문의 두 문장(특히 이어진 두 문장)이
+  // 함께 나오면 글의 흐름이 이어져 두 빈칸의 답이 서로 바뀌어 들어가기 쉽다. 동사가 몇 지문에 몰려 다섯을 못 채울 때만
+  // 같은 지문에서 더 뽑는다. 어느 지문인지 모르는 줄에는 걸지 않는다
   const verbs = pool.filter(isQuizVerb)
   parts.IV = []
-  // 지문 상한 안의 새 어족에서 다섯을 못 채웠으면 다음 차례로 넘어가 이어 뽑는다
-  for (const [capped, fresh] of PHASES) {
-    if (parts.IV.length >= 5) break
-    const allowed = (r) => (!capped || underCap(r)) && (!fresh || newFamily(r))
-    takeDiverseVerbs(verbs, 5, ledger, { allowed, onPick: countDraw, picked: parts.IV })
+  const sharesPassage = (row) => Boolean(passageKey(row)) && parts.IV.some((p) => passageKey(p) === passageKey(row))
+  // 다른 지문 · 지문 상한 안 · 새 어족에서 다섯을 못 채웠으면 다음 차례로 넘어가 이어 뽑는다
+  for (const apart of [true, false]) {
+    for (const [capped, fresh] of PHASES) {
+      if (parts.IV.length >= 5) break
+      const allowed = (r) => (!apart || !sharesPassage(r)) && (!capped || underCap(r)) && (!fresh || newFamily(r))
+      takeDiverseVerbs(verbs, 5, ledger, { allowed, onPick: countDraw, picked: parts.IV, apartBy: apart ? passageKey : null })
+    }
   }
 
   // III — 파생 2 · 유의 1 · 반의 2. 세 갈래를 각각 채운다
