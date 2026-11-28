@@ -1627,3 +1627,14 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
       양끝 "아무 말" 자리 · 불규칙 변화 · be/have 표제어의 채운 꼴은 실림, 문항 · 정답해설, 80줄 · 100줄 단어장
 - [x] 기존 (4) 테스트 그대로 통과 · lint · 스모크 테스트 728건 통과
 - [x] README · quiz-spec (PART I)
+
+## 4. PART II 오답 보기 — 정답의 단어장 유의어 · 파생어 금지
+
+- [x] `quizClient.js` `buildPayloads` — PART II 재료에 단어마다 `synonyms` · `derivatives` (낱말만)
+- [x] `quizPrompts.js` `buildPartIIPrompt` — 단어마다 `distractor 로 쓰지 말 말: …` 줄(칸이 빈 단어는 없음)과 "이 말들은 distractor 로 쓰지 마라" 규칙
+- [x] `quizClient.js` `checkII` — distractor 가 어느 정답의 단어장 유의어 · 파생어와 같으면(굴절형까지) 노란 줄. 유의어 · 파생어를 넘기지 않던 예전 재료는 건너뜀
+- [x] 스모크 테스트 [36] 22건 — 재료 · 프롬프트 줄 · 규칙 문구(검수에서 걸린 낱말은 없음), 유의어 · 파생어 · 굴절형 · 관계없는 말 · 정답 자신 · 예전 재료,
+      80줄 · 100줄 단어장(호출 한 번 · 다시 만들지 않음)
+- [x] lint · 스모크 테스트 750건 통과
+- [x] README · quiz-spec (PART II · 8장)
+- [ ] 파생어인 경우는 PART 간 겹침(`familyLeaks`)도 같은 것을 짚어 두 줄이 뜬다 — 그대로 둠 (context-notes)

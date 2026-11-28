@@ -86,9 +86,17 @@ items 는 입력 ${items.length}개 전부를 순서대로 포함해야 한다.`
 /* PART II — 영영풀이 매칭                                             */
 /* ------------------------------------------------------------------ */
 
+/**
+ * @param {{items: Array<{id, headword, pos, meaning, synonyms?: string[], derivatives?: string[]}>}} payload
+ *   synonyms · derivatives — 그 단어의 단어장 유의어 · 파생어. 끼워 넣는 보기(distractor)로 쓰면 안 되는 말로 싣는다:
+ *   학생은 단어장에서 그 말을 정답과 같은 뜻 · 같은 어족으로 배웠다. 칸이 빈 단어(와 예전 재료)는 줄을 넣지 않는다.
+ */
 export function buildPartIIPrompt({ items }) {
   const body = items
-    .map((it, i) => `${i + 1}. id=${it.id}  ${it.headword} (${it.pos}) — 뜻: ${it.meaning}`)
+    .map((it, i) => {
+      const taught = [...(it.synonyms || []), ...(it.derivatives || [])]
+      return `${i + 1}. id=${it.id}  ${it.headword} (${it.pos}) — 뜻: ${it.meaning}` + (taught.length ? `\n   distractor 로 쓰지 말 말: ${taught.join(', ')}` : '')
+    })
     .join('\n')
 
   return `${JSON_ONLY}
@@ -112,6 +120,9 @@ ${COMMON}
 - 위 ${items.length}개 단어 중 하나를 다시 쓰면 안 된다.
 - 품사는 위 단어들과 같은 갈래(형용사 또는 부사)로 맞춘다.
 - 어느 풀이에도 들어맞지 않아야 한다. 학생이 배제 추론으로 걸러낼 수 있어야 한다.
+- **대상 단어의 단어장 유의어 · 파생어는 쓰면 안 된다.** 단어마다 "distractor 로 쓰지 말 말" 에 적어 두었다. 이 말들은 distractor 로 쓰지 마라
+  (형태를 바꿔도 안 된다). 학생은 단어장에서 그 말을 그 단어와 같은 뜻 · 같은 어족으로 배웠다 — 보기에 나오면 그 단어의 풀이에도 들어맞아
+  답이 둘이 된다.
 
 ## 대상 단어
 ${body}

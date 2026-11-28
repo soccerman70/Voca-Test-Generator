@@ -2423,5 +2423,52 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 — 채운 말이 빠진 꼴뿐이면 PART I 문항에도 정답해설에도 지문 원문 줄이 없다`, partI35.every((q) => q.original === '') && !(await answerDocText({ partI: partI35 })).includes('지문 원문'))
 }
 
+/* 36. PART II 오답 보기 — 정답의 단어장 유의어 · 파생어 금지 ---------- */
+console.log('\n[36] PART II 오답 보기 — 정답의 단어장 유의어 · 파생어는 끼워 넣는 보기로 쓰지 않는다')
+const { buildPartIIPrompt } = await import('../server/quizPrompts.js')
+const iiIssues = (result, payload) => checkPart('II', result, payload).filter((x) => x.includes('distractor'))
+/** 재료(payload.II)로 AI 가 낼 법한 PART II — 풀이는 12단어, 끼워 넣는 보기만 바꿔 가며 본다 */
+const fakeII = (payload, word) => ({
+  definitions: payload.items.map((it) => ({ id: it.id, headword: it.headword, definition: 'showing a quality that people notice quickly in most ordinary daily situations' })),
+  distractor: { word, reason: '가까운 뜻' },
+})
+const iiRows = [
+  { ...capRow('ii1', stemOf(501), '형', 1, [`${stemOf(511)}`, `${stemOf(512)}`]), derivatives: [{ word: `${stemOf(501)}ness`, pos: '명' }] },
+  capRow('ii2', stemOf(502), '부', 2),
+]
+const iiPayload = payloadsOf({ ...plain.parts, II: iiRows }).II
+check('재료 — 정답마다 단어장 유의어 · 파생어를 함께 넘긴다 (품사 꼬리 없이 낱말만)',
+  iiPayload.items[0].synonyms.join() === `${stemOf(511)},${stemOf(512)}` && iiPayload.items[0].derivatives.join() === `${stemOf(501)}ness` && iiPayload.items[1].synonyms.length === 0 && iiPayload.items[1].derivatives.length === 0, JSON.stringify(iiPayload.items[0]))
+const iiPrompt = buildPartIIPrompt(iiPayload)
+check('프롬프트 — 단어마다 "distractor 로 쓰지 말 말" 에 유의어 · 파생어', iiPrompt.includes(`${stemOf(501)} (형) — 뜻: 뜻 ii1\n   distractor 로 쓰지 말 말: ${stemOf(511)}, ${stemOf(512)}, ${stemOf(501)}ness`), iiPrompt.slice(iiPrompt.indexOf('## 대상 단어'), iiPrompt.indexOf('## 대상 단어') + 160))
+check('프롬프트 — "이 말들은 distractor 로 쓰지 마라"', iiPrompt.includes('대상 단어의 단어장 유의어 · 파생어는 쓰면 안 된다') && iiPrompt.includes('이 말들은 distractor 로 쓰지 마라'))
+check('프롬프트 — 유의어 · 파생어 칸이 빈 단어는 줄이 없다', iiPrompt.split('distractor 로 쓰지 말 말:').length === 2 && iiPrompt.includes(`2. id=ii2  ${stemOf(502)} (부) — 뜻: 뜻 ii2\n\n## 출력 형식`))
+const oldIIPayload = { items: iiRows.map((r) => ({ id: r.id, headword: r.headword, pos: r.pos, meaning: r.meaning })) }
+check('프롬프트 — 유의어 · 파생어를 넘기지 않던 예전 재료도 그대로 만든다', !buildPartIIPrompt(oldIIPayload).includes('distractor 로 쓰지 말 말:') && buildPartIIPrompt(oldIIPayload).includes(`2. id=ii2  ${stemOf(502)}`))
+check('프롬프트 — 검수에서 걸린 낱말은 없다', !/accumulat|acquire/i.test(iiPrompt))
+const synHit = iiIssues(fakeII(iiPayload, stemOf(512)), iiPayload)
+check('검사 — 끼워 넣은 보기가 정답의 단어장 유의어면 짚는다', synHit.length === 1 && synHit[0] === `distractor(${stemOf(512)}) 가 정답 ${stemOf(501)} 의 단어장 유의어`, synHit.join(' · '))
+const derHit = iiIssues(fakeII(iiPayload, `${stemOf(501)}ness`), iiPayload)
+check('검사 — 정답의 단어장 파생어여도 짚는다', derHit.length === 1 && derHit[0] === `distractor(${stemOf(501)}ness) 가 정답 ${stemOf(501)} 의 단어장 파생어`, derHit.join(' · '))
+check('검사 — 굴절형 · 대소문자만 다른 말도 같은 말로 본다', iiIssues(fakeII(iiPayload, `${stemOf(511)}s`.toUpperCase()), iiPayload).length === 1)
+check('검사 — 단어장에 없는 말이면 걸리지 않는다', iiIssues(fakeII(iiPayload, stemOf(520)), iiPayload).length === 0, iiIssues(fakeII(iiPayload, stemOf(520)), iiPayload).join(' · '))
+check('검사 — 정답 자신과 겹치면 예전 줄 하나만', iiIssues(fakeII(iiPayload, stemOf(502)), iiPayload).join() === `distractor(${stemOf(502)}) 가 정답과 겹침`)
+check('검사 — 예전 재료(유의어 · 파생어 없음)는 견줄 것이 없어 건너뛴다', iiIssues(fakeII(oldIIPayload, stemOf(512)), oldIIPayload).length === 0)
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const payload = payloadsOf(a.parts).II
+  const withSyn = payload.items.find((it) => it.synonyms.length)
+  const withDer = payload.items.find((it) => it.derivatives.length)
+  check(`${n}줄 — PART II 재료 다섯 단어에 단어장 유의어 · 파생어가 실린다`, payload.items.length === 5 && Boolean(withSyn) && Boolean(withDer) && buildPartIIPrompt(payload).includes(`distractor 로 쓰지 말 말: ${[...withSyn.synonyms, ...withSyn.derivatives].join(', ')}`))
+  check(`${n}줄 — 유의어를 보기로 내면 짚는다`, iiIssues(fakeII(payload, withSyn.synonyms[0]), payload).join() === `distractor(${withSyn.synonyms[0]}) 가 정답 ${withSyn.headword} 의 단어장 유의어`, iiIssues(fakeII(payload, withSyn.synonyms[0]), payload).join(' · '))
+  check(`${n}줄 — 파생어를 보기로 내면 짚는다`, iiIssues(fakeII(payload, withDer.derivatives[0]), payload).join() === `distractor(${withDer.derivatives[0]}) 가 정답 ${withDer.headword} 의 단어장 파생어`, iiIssues(fakeII(payload, withDer.derivatives[0]), payload).join(' · '))
+  check(`${n}줄 — 다른 말이면 PART II 검사가 깨끗하다`, checkPart('II', fakeII(payload, 'qqrrssk'), payload).length === 0, checkPart('II', fakeII(payload, 'qqrrssk'), payload).join(' · '))
+  // 생성 흐름 — 호출은 한 번 그대로이고(다시 만들지 않는다), 걸린 것은 그 PART 의 검사 목록에 뜬다
+  const flow36 = await withFetch([fakeII(payload, withSyn.synonyms[0])], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['II'] }))
+  check(`${n}줄 — 생성: 호출 한 번 · 다시 만들지 않고 노란 줄로만 알린다`,
+    flow36.sent.length === 1 && flow36.sent[0].part === 'II' && flow36.sent[0].payload.items.every((it) => Array.isArray(it.synonyms) && Array.isArray(it.derivatives)) && flow36.out.byPart.II.issues.join() === `distractor(${withSyn.synonyms[0]}) 가 정답 ${withSyn.headword} 의 단어장 유의어` && flow36.out.byPart.II.result.distractor.word === withSyn.synonyms[0],
+    flow36.out.byPart.II.issues.join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

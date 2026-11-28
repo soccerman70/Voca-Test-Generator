@@ -81,7 +81,8 @@ export function buildPayloads(parts, startNo = 31, meanings = {}, { avoidNames =
         synonyms: q.synonyms,
       })),
     },
-    II: { items: parts.II.map(basic) },
+    // 정답마다 단어장 유의어 · 파생어를 함께 넘긴다 — 끼워 넣는 보기(distractor)로 쓰면 안 되는 말이다
+    II: { items: parts.II.map((r) => ({ ...basic(r), synonyms: words(r.synonyms), derivatives: words(r.derivatives) })) },
     III: {
       derivative: parts.III.derivative.map((r) => withAvoid({ ...basic(r), derivatives: withPos(r.derivatives) }, withPos(r.derivatives))),
       synonym: parts.III.synonym.map((r) => withAvoid({ ...basic(r), synonyms: words(r.synonyms) }, words(r.synonyms))),
@@ -282,6 +283,9 @@ export function withCurrentRules(gen) {
 /* 검사                                                                */
 /* ------------------------------------------------------------------ */
 
+/**
+ * @param {{items: Array<{id, headword, synonyms?: string[], derivatives?: string[]}>}} payload 재료. 정답마다 단어장 유의어 · 파생어가 함께 온다
+ */
 function checkII(result, payload) {
   const issues = []
   const defs = result?.definitions || []
@@ -300,6 +304,15 @@ function checkII(result, payload) {
   if (!dw) issues.push('distractor 가 없음')
   else if (defs.some((d) => inflectionKey(d.headword) === inflectionKey(dw))) {
     issues.push(`distractor(${dw}) 가 정답과 겹침`)
+  } else {
+    // 끼워 넣은 보기가 어느 정답의 단어장 유의어 · 파생어면, 학생이 단어장에서 그 정답과 같은 뜻 · 같은 어족으로 배운 말이다 —
+    // 그 풀이에도 들어맞아 답이 둘이 된다. 굴절형까지 같은 말로 본다. 유의어 · 파생어를 넘기지 않던 예전 재료는 견줄 것이 없다
+    const key = inflectionKey(dw)
+    for (const it of payload.items) {
+      for (const [list, kind] of [[it.synonyms, '유의어'], [it.derivatives, '파생어']]) {
+        if ((list || []).some((w) => inflectionKey(w) === key)) issues.push(`distractor(${dw}) 가 정답 ${it.headword} 의 단어장 ${kind}`)
+      }
+    }
   }
   return issues
 }
