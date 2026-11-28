@@ -145,6 +145,30 @@ function matchMeta(visible, metaRows) {
 }
 
 /**
+ * 출처 문장 열까지 든 표를 따로 두는 시트. 검수를 거친 단어장은 대개 본 시트(`심화단어장`)에서 출처 문장 열을 빼고
+ * (나눠 주는 표) 이 앱이 읽을 아홉 열짜리 표를 이 시트에 둔다. 엑셀 파일도 구글 시트도 시트 이름은 같다.
+ */
+export const SOURCE_SHEET = `${SHEET}_출처`
+
+const EXPECTED_HEADER = COLUMNS.map((c) => c.header)
+
+/** 그 시트의 머리글(2행)이 이 앱의 아홉 열인지 */
+const hasWordbookColumns = (ws) => COLUMNS.map((_, i) => cellText(ws.getRow(2).getCell(i + 1))).join('|') === EXPECTED_HEADER.join('|')
+
+/**
+ * 단어장 표가 든 시트를 고른다 — `심화단어장_출처` 를 먼저 보고, 없거나 열 구성이 다르면 `심화단어장` 을 본다.
+ * 이 앱이 내보낸 파일에는 `심화단어장` 만 있다. 두 시트가 다 아홉 열이면 `심화단어장_출처` 가 이긴다.
+ * @throws {Error} 두 시트가 모두 없거나, 있는 시트가 모두 열 구성이 다를 때
+ */
+function wordbookSheet(wb) {
+  const sheets = [SOURCE_SHEET, SHEET].map((name) => wb.getWorksheet(name)).filter(Boolean)
+  if (!sheets.length) throw new Error(`이 앱이 만든 단어장이 아닙니다. '${SHEET}' 또는 '${SOURCE_SHEET}' 시트가 없습니다.`)
+  const ws = sheets.find(hasWordbookColumns)
+  if (!ws) throw new Error(`단어장 열 구성이 다릅니다. 이 앱이 내보낸 파일을 넣어 주세요.\n기대: ${EXPECTED_HEADER.join(' · ')}`)
+  return ws
+}
+
+/**
  * 워크북 → 앱 상태. 브라우저 API 를 쓰지 않아 Node 에서도 검증할 수 있다.
  *
  * 보이는 시트가 내용의 진실이다 — 선생님이 엑셀에서 고쳤을 수 있다.
@@ -154,14 +178,7 @@ function matchMeta(visible, metaRows) {
  * @throws {Error} 이 앱이 만든 파일이 아닐 때
  */
 export function parseWorkbook(wb) {
-  const ws = wb.getWorksheet(SHEET)
-  if (!ws) throw new Error(`이 앱이 만든 단어장이 아닙니다. '${SHEET}' 시트가 없습니다.`)
-
-  const header = COLUMNS.map((_, i) => cellText(ws.getRow(2).getCell(i + 1)))
-  const expected = COLUMNS.map((c) => c.header)
-  if (header.join('|') !== expected.join('|')) {
-    throw new Error(`단어장 열 구성이 다릅니다. 이 앱이 내보낸 파일을 넣어 주세요.\n기대: ${expected.join(' · ')}`)
-  }
+  const ws = wordbookSheet(wb)
 
   const colOf = {}
   COLUMNS.forEach((c, i) => {

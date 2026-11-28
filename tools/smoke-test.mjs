@@ -1952,5 +1952,71 @@ check('AI 호출 — Windows 에서는 경로를 따옴표로 감싼다 (공백�
 check('AI 호출 — 모델 · effort 는 그대로 넘긴다 (모르는 값은 기본값)', cliArgs.join(' ').includes('--model claude-opus-5-5 --effort high') && headlessArgs('x; rm', 'y').join(' ').includes(`--model ${DM} --effort ${DE}`))
 check('AI 호출 — 구독 로그인까지 건너뛰는 --bare 는 쓰지 않는다', !cliArgs.includes('--bare'))
 
+/* 28. 단어장 시트 고르기 ------------------------------------------ */
+console.log('\n[28] 단어장은 심화단어장_출처 시트부터 읽는다')
+// 단어장 시트 — 검수를 거친 파일은 본 시트에서 출처 문장 열을 빼고, 아홉 열짜리 표를 심화단어장_출처 에 둔다
+const { SOURCE_SHEET } = await import('../src/lib/importXlsx.js')
+const { SHEET: MAIN_SHEET } = await import('../src/lib/exportXlsx.js')
+check('시트 이름 — 심화단어장 · 심화단어장_출처', MAIN_SHEET === '심화단어장' && SOURCE_SHEET === '심화단어장_출처')
+/** 워크북을 파일로 썼다 읽은 뒤(엑셀을 거친 것처럼) 고친다 */
+const reopened = async (workbook, change) => {
+  const w = new ExcelJS.Workbook()
+  await w.xlsx.load(await workbook.xlsx.writeBuffer())
+  change(w)
+  return w
+}
+/** 본 시트의 표를 다른 이름의 시트로 옮겨 적는다 (값만) */
+const copySheet = (w, from, to) => {
+  const src = w.getWorksheet(from)
+  const dst = w.addWorksheet(to)
+  src.eachRow({ includeEmpty: true }, (row, r) => row.eachCell({ includeEmpty: true }, (cell, c) => { dst.getRow(r).getCell(c).value = cell.value }))
+  return dst
+}
+const dropLastColumn = (ws) => ws.spliceColumns(9, 1)
+const book27 = () => buildWorkbook(sampleRows, { title: '2027 겨울학기 점검반 Week01', passages: samplePassages })
+const plain27 = await reload(book27())
+// 1. 검수본 — 본 시트는 여덟 열(출처 문장 없음), 심화단어장_출처 에 아홉 열
+const reviewedBook = await reopened(book27(), (w) => {
+  copySheet(w, MAIN_SHEET, SOURCE_SHEET)
+  dropLastColumn(w.getWorksheet(MAIN_SHEET))
+})
+const fromReviewed = await reload(reviewedBook)
+check('검수본 — 본 시트에 출처 문장 열이 없어도 심화단어장_출처 에서 읽는다',
+  fromReviewed.rows.length === sampleRows.length && fromReviewed.rows.every((r, i) => r.headword === plain27.rows[i].headword && r.sentence === plain27.rows[i].sentence && r.surface === plain27.rows[i].surface),
+  fromReviewed.rows.map((r) => r.headword).join())
+check('검수본 — 숨김 시트의 지문 · 제목도 그대로', fromReviewed.passages.length === 1 && fromReviewed.docTitle === '2027 겨울학기 점검반 Week01' && !fromReviewed.warnings.metaMissing)
+// 2. 두 시트가 다 아홉 열 — 심화단어장_출처 가 이긴다
+const both = await reopened(book27(), (w) => {
+  const src = copySheet(w, MAIN_SHEET, SOURCE_SHEET)
+  src.getRow(3).getCell(4).value = '출처 시트의 뜻'
+})
+check('두 시트가 모두 아홉 열이면 심화단어장_출처 를 읽는다', (await reload(both)).rows[0].meaning === '출처 시트의 뜻')
+// 3. 심화단어장_출처 만 있는 파일
+const onlySource = await reopened(book27(), (w) => {
+  copySheet(w, MAIN_SHEET, SOURCE_SHEET)
+  w.removeWorksheet(w.getWorksheet(MAIN_SHEET).id)
+})
+check('심화단어장_출처 만 있어도 읽는다', (await reload(onlySource)).rows.length === sampleRows.length)
+// 4. 이 앱이 내보낸 파일 — 심화단어장 하나
+check('이 앱이 내보낸 파일(심화단어장 하나)은 그대로 읽는다', plain27.rows.length === sampleRows.length && plain27.docTitle === '2027 겨울학기 점검반 Week01')
+// 5. 심화단어장_출처 의 열 구성이 다르면 본 시트를 본다
+const badSource = await reopened(book27(), (w) => {
+  const src = copySheet(w, MAIN_SHEET, SOURCE_SHEET)
+  src.getRow(2).getCell(2).value = '단어'
+})
+check('심화단어장_출처 의 열 구성이 다르면 심화단어장 을 읽는다', (await reload(badSource)).rows.length === sampleRows.length)
+// 6. 어느 시트도 읽을 수 없으면 까닭을 알린다
+const errorOf = async (workbook) => {
+  try {
+    await reload(workbook)
+    return ''
+  } catch (e) {
+    return e.message
+  }
+}
+const eightOnly = await reopened(book27(), (w) => dropLastColumn(w.getWorksheet(MAIN_SHEET)))
+check('본 시트가 여덟 열뿐이고 출처 시트도 없으면 열 구성이 다르다고 알린다', (await errorOf(eightOnly)).includes('열 구성이 다릅니다') && (await errorOf(eightOnly)).includes('출처 문장'))
+check('두 시트가 모두 없으면 두 이름을 알린다', (await errorOf(junk)).includes("'심화단어장' 또는 '심화단어장_출처' 시트가 없습니다"), await errorOf(junk))
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)
