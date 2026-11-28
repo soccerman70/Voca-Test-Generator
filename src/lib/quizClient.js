@@ -26,6 +26,7 @@ import {
   CHOICE_ROLES,
   derivativeGuard,
   storyNames,
+  sameFamily,
 } from './quizRules.js'
 
 /**
@@ -610,6 +611,79 @@ function crossCheck(byPart) {
 }
 
 /**
+ * 다른 문항의 정답이 PART V 선지 · PART II 보기에 **그 꼴 그대로, 또는 파생형으로** 나오는 곳.
+ *
+ * 한 시험에서 같은 어족은 한 번만 낸다. 표제어끼리는 배정이 미루지만(quizAllocate), AI 가 만든 말은 배정이 알 수 없다 —
+ * PART III 의 정답(표제어의 반의어)과 PART V 의 선지가 같은 어족이면, 한쪽이 다른 쪽의 답을 비춘다.
+ *
+ * - 보는 정답: PART I · II · VI 의 표제어, PART III 의 인정하는 정답 모두, PART IV 의 정답 형태, PART V 의 정답 선지
+ * - 보는 자리: PART V 의 선지 다섯(오답 포함), PART II 의 보기 여섯(끼워 넣은 보기 포함). 그 문항 자신의 정답과는 견주지 않는다
+ * - 같은 어족인지는 글자로 본다(sameFamily). 표제어 정답은 단어장의 파생어 칸도 본다 — 어간이 바뀌는 파생형은 글자로 못 가른다
+ * - **PART IV 문장은 보지 않는다.** 지문에서 가져온 문장이라 다른 문항의 정답이 들어 있을 수 있다 (허용)
+ * - 정답끼리 꼴까지 같은 것은 crossCheck 가 이미 짚으므로 여기서는 빼고, 그 밖의 겹침만 싣는다
+ *
+ * @param {{parts: object, payloads: object, byPart: object}} quiz 배정 · 재료 · 받은 결과
+ * @returns {string[]} 사람이 읽을 문장
+ */
+export function familyLeaks({ parts, payloads, byPart }) {
+  // 표제어 → 단어장의 파생어. 배정된 줄에서만 모은다
+  const derivedOf = new Map()
+  for (const [key, list] of Object.entries(parts || {})) {
+    for (const row of (key === 'III' ? list.all : list) || []) derivedOf.set(inflectionKey(row.headword), words(row.derivatives))
+  }
+
+  const answers = []
+  const answer = (part, owner, label, word) => {
+    if (String(word || '').trim()) answers.push({ part, owner, label, word: String(word).trim(), derived: derivedOf.get(inflectionKey(word)) || [] })
+  }
+  for (const q of payloads?.I?.items || []) answer('I', `I:${q.id}`, `PART I ${q.no}번 정답`, q.answer)
+  ;(parts?.II || []).forEach((row, i) => answer('II', `II:${i}`, `PART II ${11 + i}번 정답`, row.headword))
+  ;(byPart?.III?.result?.items || []).forEach((it, i) => {
+    for (const a of partThreeAnswers(it)) answer('III', `III:${i}`, `PART III ${16 + i}번 정답`, a)
+  })
+  for (const q of payloads?.IV?.items || []) answer('IV', `IV:${q.id}`, `PART IV ${q.no}번 정답`, q.answer)
+  const five = byPart?.V?.result?.items || []
+  five.forEach((it, i) => {
+    for (const n of it.answers || []) answer('V', `V:${i}`, `PART V ${26 + i}번 정답`, (it.choices || [])[n - 1])
+  })
+  for (const b of byPart?.VI?.result?.blanks || []) answer('VI', `VI:${b.no}`, `PART VI ${b.no}번 정답`, b.answer)
+
+  // 보는 자리. isAnswer — 그 말이 그 문항의 정답이기도 한가 (PART V 의 정답 선지 · PART II 의 제 보기)
+  const places = []
+  five.forEach((it, i) => {
+    ;(it.choices || []).forEach((word, k) => places.push({ owner: `V:${i}`, label: `PART V ${26 + i}번 선지`, word, isAnswer: (it.answers || []).includes(k + 1) }))
+  })
+  ;(parts?.II || []).forEach((row, i) => places.push({ owner: `II:${i}`, label: 'PART II 보기', word: row.headword, isAnswer: true }))
+  const extra = byPart?.II?.result?.distractor?.word
+  if (extra) places.push({ owner: 'II:distractor', label: 'PART II 보기', word: extra, isAnswer: false, distractor: true })
+
+  // crossCheck 가 꼴이 같은 것을 짚는 범위 — PART II 의 끼워 넣은 보기, PART III · V · VI 의 정답
+  const CROSS = new Set(['III', 'V', 'VI'])
+  const out = []
+  const told = new Set()
+  for (const p of places) {
+    const key = inflectionKey(p.word)
+    if (!key) continue
+    // 그 자리의 말이 표제어면 그 파생어 칸도 본다 (PART II 의 보기)
+    const derivedHere = derivedOf.get(key) || []
+    for (const a of answers) {
+      if (a.owner === p.owner) continue
+      const answerKey = inflectionKey(a.word)
+      const same = key === answerKey
+      const listed = a.derived.some((d) => inflectionKey(d) === key) || derivedHere.some((d) => inflectionKey(d) === answerKey)
+      if (!same && !listed && !sameFamily(p.word, a.word)) continue
+      if (same && CROSS.has(a.part) && ((p.owner.startsWith('V:') && p.isAnswer) || p.distractor)) continue
+      // 같은 쌍을 양쪽에서 두 번 싣지 않는다 (PART II 의 두 보기가 서로의 정답이다)
+      const pair = [`${p.owner}|${key}`, `${a.owner}|${inflectionKey(a.word)}`].sort().join(' ~ ')
+      if (told.has(pair)) continue
+      told.add(pair)
+      out.push(`${p.label} ${p.word} — ${a.label} ${a.word} ${same ? '그대로' : '와 같은 어족(파생형)'}`)
+    }
+  }
+  return out
+}
+
+/**
  * 만든 PART V 를 정답을 알려 주지 않고 AI 에게 다시 풀게 해, 문항마다 answerCheck 를 붙인다.
  * 점검이 실패해도 문항은 살린다 — 실패한 사실을 answerCheck.error 로 남겨 검사에 짚는다.
  */
@@ -738,7 +812,8 @@ export async function generateQuizParts({ parts, model, effort, startNo = 31, on
     byPart,
     payloads,
     choices: { VI: viChoices },
-    crossIssues: crossCheck(byPart),
+    // PART 를 넘나드는 겹침 — 정답끼리 같은 것, 그리고 다른 문항의 정답이 PART V 선지 · PART II 보기에 같은 어족으로 나온 것
+    crossIssues: [...crossCheck(byPart), ...familyLeaks({ parts, payloads, byPart })],
     failed: QUIZ_PARTS.filter((p) => byPart[p]?.error),
   }
 }

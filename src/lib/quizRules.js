@@ -3,7 +3,7 @@
  * 프롬프트(server/quizPrompts.js)와 받은 뒤 검사(quizClient.js)가 같은 목록을 쓴다.
  */
 
-import { inflectionKey, silentEKey, findWholeWord } from './duplicates.js'
+import { inflectionKey, silentEKey, derivationKey, findWholeWord } from './duplicates.js'
 import { splitSentences } from './passages.js'
 import { tokenize } from './tokenize.js'
 
@@ -239,6 +239,91 @@ const wordsIn = (text) => String(text || '').trim().split(/\s+/).filter(Boolean)
 export function rivalSynonyms(row) {
   const n = wordsIn(row?.headword)
   return (row?.synonyms || []).filter((s) => wordsIn(s?.word) === n).length
+}
+
+/* ------------------------------------------------------------------ */
+/* 어족 — 한 시험에서 같은 어족은 한 번만 출제한다                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 뜻을 뒤집는 접두사. 이것을 붙인 꼴과 뗀 꼴은 같은 어족이다 — 한쪽을 알면 다른 쪽이 풀린다.
+ * re- · pre- · over- 처럼 뜻을 바꾸는 접두사는 넣지 않았다 (어원만 같은 다른 말이 더 많이 걸린다).
+ */
+const FAMILY_PREFIXES = ['non', 'dis', 'un', 'in', 'im', 'il', 'ir']
+
+/** 접두사를 떼고 남는 말이 이보다 짧으면 떼지 않는다 (union → ion) */
+const MIN_ROOT = 4
+
+/**
+ * 낱말의 어간 열쇠들 — 어간(duplicates 의 derivationKey)과, 뜻을 뒤집는 접두사를 뗀 말의 어간.
+ * 두 낱말의 열쇠가 하나라도 겹치면 같은 어족이다. 어구는 통째로만 견준다(굴절만 뗀다).
+ * 접두사는 어미보다 먼저 뗀다 — 어미부터 떼면 unstable 이 -able 을 잃고 unst 가 되어 stable 과 어긋난다.
+ * 규칙 기반이라 어간이 바뀌는 쌍(deep · depth)은 놓친다 — 놓치면 예전과 같을 뿐이고, 단어장의 파생어 칸이 일부를 메운다.
+ */
+export function familyKeys(word) {
+  const text = String(word || '').trim()
+  const stem = derivationKey(text)
+  if (!stem) return []
+  if (/\s/.test(text)) return [stem]
+  const whole = inflectionKey(text)
+  const bare = FAMILY_PREFIXES.filter((p) => whole.startsWith(p) && whole.length - p.length >= MIN_ROOT).map((p) => derivationKey(whole.slice(p.length)))
+  return [...new Set([stem, ...bare.filter(Boolean)])]
+}
+
+/** 두 낱말이 같은 어족인지 — 굴절형만 다르거나, 어간이 같거나, 한쪽이 다른 쪽에 뜻을 뒤집는 접두사를 붙인 꼴 */
+export function sameFamily(a, b) {
+  const x = inflectionKey(a)
+  if (!x || !inflectionKey(b)) return false
+  if (x === inflectionKey(b)) return true
+  const keys = new Set(familyKeys(a))
+  return familyKeys(b).some((k) => keys.has(k))
+}
+
+/**
+ * 단어장의 표제어를 어족으로 묶는다. **단어장에 있는 것으로만** 본다.
+ *   - 굴절형만 다른 표제어 (inflectionKey)
+ *   - 어간이 같은 표제어, 한쪽이 다른 쪽에 un- 같은 접두사를 붙인 표제어 (familyKeys)
+ *   - 한 표제어가 다른 표제어의 파생어 칸에 실려 있는 경우 — 어간이 바뀌는 쌍도 단어장이 알려 준다
+ * 묶음은 이어진다(A–B, B–C 면 셋이 한 어족).
+ *
+ * @param {Array} rows 단어장의 줄
+ * @returns {Map<object, object>} 줄 → 그 어족을 대표하는 줄. 혼자인 표제어는 담지 않는다
+ */
+export function wordFamilies(rows) {
+  const list = (rows || []).filter((r) => r?.headword)
+  const parent = new Map(list.map((r) => [r, r]))
+  const find = (r) => {
+    let root = r
+    while (parent.get(root) !== root) root = parent.get(root)
+    return root
+  }
+  const union = (a, b) => {
+    const x = find(a)
+    const y = find(b)
+    if (x !== y) parent.set(y, x)
+  }
+
+  const firstWith = new Map()
+  const link = (key, row) => {
+    if (firstWith.has(key)) union(firstWith.get(key), row)
+    else firstWith.set(key, row)
+  }
+  for (const row of list) {
+    const exact = inflectionKey(row.headword)
+    if (exact) link(`same:${exact}`, row)
+    for (const key of familyKeys(row.headword)) link(`stem:${key}`, row)
+  }
+  const byHeadword = new Map(list.map((r) => [inflectionKey(r.headword), r]))
+  for (const row of list) {
+    for (const d of row.derivatives || []) {
+      const other = byHeadword.get(inflectionKey(d?.word))
+      if (other && other !== row) union(other, row)
+    }
+  }
+
+  const size = new Map()
+  for (const row of list) size.set(find(row), (size.get(find(row)) || 0) + 1)
+  return new Map(list.filter((r) => size.get(find(r)) > 1).map((r) => [r, find(r)]))
 }
 
 /* ------------------------------------------------------------------ */

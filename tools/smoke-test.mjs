@@ -2037,5 +2037,148 @@ check('지문 A 에서는 상한(3)까지만 — 좁혀지는 말이 셋 더 남
 check('남은 일곱 자리는 상한 안의 유의어가 겹치는 말로 채운다', capFirst.parts.I.filter((r) => rivalSynonyms(r) >= 2).length === 7)
 check('섞어도 같다 (100번)', Array.from({ length: 100 }, (_, i) => allocate(capBook, { seed: i + 1 })).every((a) => a.parts.I.length === 10 && overCap(capBook, a).length === 0))
 
+/* 30. 어족 — 한 시험에서 같은 어족은 한 번만 ------------------------ */
+console.log('\n[30] 같은 어족은 한 시험에 한 번 — 배정에서 미루고, 다른 문항의 정답이 선지 · 보기에 나오면 짚는다')
+const { sameFamily, wordFamilies } = await import('../src/lib/quizRules.js')
+const { familyLeaks } = await import('../src/lib/quizClient.js')
+const allSame = (...pairs) => pairs.every(([a, b]) => sameFamily(a, b) && sameFamily(b, a))
+const noneSame = (...pairs) => pairs.every(([a, b]) => !sameFamily(a, b) && !sameFamily(b, a))
+
+// (가) 두 낱말이 같은 어족인지
+check('굴절형 · 어간이 같은 말', allSame(['society', 'societies'], ['develop', 'development'], ['fragile', 'fragility']))
+check('뜻을 뒤집는 접두사를 붙인 꼴 (un- · in- · il- · ir- · dis-)', allSame(['stable', 'unstable'], ['complete', 'incompletely'], ['legal', 'illegality'], ['regular', 'irregular'], ['honest', 'dishonesty']))
+check('어구는 통째로만 견준다', sameFamily('cascading effects', 'cascading effect') && noneSame(['give up', 'give in']))
+check('다른 말은 묶지 않는다', noneSame(['ration', 'rat'], ['union', 'onion'], ['important', 'portable'], ['under', 'deride'], ['interest', 'rest'], ['uniform', 'formal']))
+check('어간이 바뀌는 쌍은 글자로는 못 가른다 — 단어장의 파생어 칸이 메운다', noneSame(['deep', 'depth']))
+check('빈 값은 어족이 없다', !sameFamily('', 'stable') && !sameFamily('stable', null))
+
+// (나) 단어장의 표제어를 어족으로 묶기 — 단어장에 있는 것으로만
+const famRow = (id, headword, derivatives = []) => ({ id, headword, derivatives: derivatives.map((word) => ({ word })) })
+const famRows = [
+  famRow('f1', 'stable'), famRow('f2', 'unstable'), // 접두사
+  famRow('f3', 'deep', ['depth']), famRow('f4', 'depth'), famRow('f5', 'depths'), // 파생어 칸 → 굴절형으로 이어짐
+  famRow('f6', 'orbit', ['orbital']), // 혼자 — 파생어가 표제어가 아니다
+  famRow('f7', 'hold one\'s ground'),
+]
+const fams = wordFamilies(famRows)
+const [f1, f2, f3, f4, f5, f6, f7] = famRows
+check('접두사를 붙인 표제어는 한 어족', fams.get(f1) === fams.get(f2) && fams.has(f1))
+check('다른 표제어의 파생어 칸에 실린 표제어는 한 어족 — 묶음은 이어진다', fams.get(f3) === fams.get(f4) && fams.get(f4) === fams.get(f5) && fams.get(f3) !== fams.get(f1))
+check('혼자인 표제어는 담지 않는다', !fams.has(f6) && !fams.has(f7) && fams.size === 5)
+check('빈 단어장', wordFamilies([]).size === 0 && wordFamilies(null).size === 0)
+
+// (다) 배정 — 이미 뽑은 말과 같은 어족인 표제어는 뒤로 미룬다. 80줄 · 100줄 단어장에 어족 일곱을 심는다
+const familyBook = (n) => {
+  const book = bookOf(n).map((r) => ({ ...r }))
+  const rename = (at, headword) => {
+    const r = book[at]
+    r.headword = headword
+    r.surface = r.pos === '동' ? VERB_FORMS[at % 5](headword) : headword
+    r.sentence = `They saw ${r.surface} there.`
+  }
+  for (const at of [3, 23, 43, 63]) rename(at + 3, `un${book[at].headword}`) // 명사 넷 — 접두사를 붙인 꼴
+  rename(8, `dis${book[2].headword}`) // 형용사
+  rename(7, `un${book[1].headword}`) // 동사
+  book[10].derivatives = [{ word: book[14].headword, pos: '명' }] // 다른 표제어가 파생어 칸에 실림
+  return book
+}
+const drawnTogether = (rows, a) => {
+  const fam = wordFamilies(rows)
+  const seen = new Set()
+  return picked(a).some((r) => fam.has(r) && (seen.has(fam.get(r)) || !seen.add(fam.get(r))))
+}
+for (const n of [80, 100]) {
+  const book = familyBook(n)
+  const fam = wordFamilies(book)
+  check(`${n}줄 — 어족 일곱(표제어 열넷)이 묶인다`, new Set(fam.values()).size === 7 && fam.size === 14, `${new Set(fam.values()).size}개 · ${fam.size}줄`)
+  let together = 0
+  let bad = 0
+  let used = 0
+  for (const seed of SEEDS) {
+    const a = allocate(book, { seed })
+    if (!a.ok || picked(a).length !== 35 || overCap(book, a).length || lonePos(a.parts.VI)) bad += 1
+    if (drawnTogether(book, a)) together += 1
+    used += picked(a).filter((r) => fam.has(r)).length
+  }
+  check(`${n}줄 — 같은 어족의 표제어가 한 시험에 함께 뽑히지 않는다 (200번 배정)`, together === 0, `함께 뽑힌 시험지 ${together}`)
+  check(`${n}줄 — 어족이 있는 표제어도 하나씩은 뽑힌다 (빼는 것이 아니라 미루는 것)`, used > 200 && used <= 7 * 200, `200번에 ${used}개`)
+  check(`${n}줄 — 35문항 · 지문 상한 · PART VI 품사는 그대로`, bad === 0, `어긋난 시험지 ${bad}`)
+}
+// 후보가 모자라면 같은 어족도 쓴다 (문항 수가 먼저). 유의어 둘 달린 말이 PART V 후보다 — 첫 줄은 PART III 유의어 문항이 가져간다
+const vRow = (id, headword) => capRow(id, headword, '명', 300 + Number(id.slice(2)), ['one word', 'another longer phrase'])
+const vBase = [vRow('fv1', stemOf(301)), vRow('fv2', stemOf(302)), vRow('fv3', stemOf(303)), vRow('fv4', `un${stemOf(303)}`), vRow('fv5', stemOf(305)), vRow('fv6', stemOf(306))]
+const tightV = allocate(vBase)
+check('PART V — 후보가 다섯뿐이면 같은 어족도 쓴다 (맨 나중에)', tightV.parts.V.map((r) => r.id).join() === 'fv2,fv3,fv5,fv6,fv4', tightV.parts.V.map((r) => r.id).join())
+const roomyV = allocate([...vBase, vRow('fv7', stemOf(307))])
+check('PART V — 후보가 하나 더 있으면 같은 어족은 뽑지 않는다', roomyV.parts.V.map((r) => r.id).join() === 'fv2,fv3,fv5,fv6,fv7', roomyV.parts.V.map((r) => r.id).join())
+// PART VI 는 한 번에 다섯을 고른다 — 그 다섯 안에서도 어족이 겹치지 않게
+const viFam = allocate([viRow(1, '명'), viRow(2, '명', `un${stemOf(641)}`), viRow(3, '명'), viRow(4, '명'), viRow(5, '명'), viRow(6, '명')])
+check('PART VI — 한 번에 고르는 다섯 안에서도 같은 어족을 피한다', viFam.parts.VI.length === 5 && !drawnTogether([viRow(1, '명'), viRow(2, '명', `un${stemOf(641)}`)], { parts: { VI: viFam.parts.VI.filter((r) => ['vi1', 'vi2'].includes(r.id)) } }) && viFam.parts.VI.filter((r) => ['vi1', 'vi2'].includes(r.id)).length === 1, viFam.parts.VI.map((r) => r.id).join())
+
+// (라) 검사 — 다른 문항의 정답이 PART V 선지 · PART II 보기에 그 꼴 그대로, 또는 파생형으로 나오는 곳
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const pay = payloadsOf(a.parts)
+  const plainWordOf = (w) => w.replace(/\s*\([^)]*\)$/, '')
+  const made = () => ({
+    II: { result: { definitions: pay.II.items.map((it) => ({ id: it.id, headword: it.headword, definition: 'x' })), distractor: { word: 'qqrrssk', reason: '' } } },
+    III: { result: { items: [
+      ...pay.III.derivative.map((it) => ({ id: it.id, kind: 'derivative', headword: it.headword, answer: plainWordOf(it.derivatives[it.derivatives.length - 1]) })),
+      ...pay.III.synonym.map((it) => ({ id: it.id, kind: 'synonym', headword: it.headword, answer: it.synonyms[0] })),
+      ...pay.III.antonym.map((it) => ({ id: it.id, kind: 'antonym', headword: it.headword, answer: it.antonyms[0] })),
+    ] } },
+    V: { result: arrangePartV(alignPartV(fakeV(pay.V)), rng(n)) },
+    VI: { result: { story: 'x', blanks: pay.VI.items.map((it, i) => ({ no: 31 + i, id: it.id, answer: it.headword })) } },
+  })
+  const leaksOf = (byPart, payloads = pay) => familyLeaks({ parts: a.parts, payloads, byPart })
+  check(`${n}줄 (라) 어족이 겹치지 않는 시험지는 걸리지 않는다`, leaksOf(made()).length === 0, leaksOf(made()).join(' · '))
+
+  // PART III 의 정답과 같은 어족인 말이 PART V 의 오답 선지에
+  const one = made()
+  const antonymAt = one.III.result.items.findIndex((it) => it.kind === 'antonym')
+  one.III.result.items[antonymAt].answer = 'honest'
+  const wrongIn = (it) => it.choices.findIndex((_, k) => !it.answers.includes(k + 1))
+  one.V.result.items[2].choices[wrongIn(one.V.result.items[2])] = 'dishonesty'
+  const got1 = leaksOf(one)
+  check(`${n}줄 (라) PART III 정답의 파생형이 PART V 선지에 있으면 짚는다`, got1.length === 1 && got1[0] === `PART V 28번 선지 dishonesty — PART III ${16 + antonymAt}번 정답 honest 와 같은 어족(파생형)`, got1.join(' · '))
+
+  // PART VI 의 정답(표제어)과 같은 어족인 말이 PART II 의 끼워 넣은 보기에
+  const two = made()
+  two.II.result.distractor.word = `${pay.VI.items[1].headword}ness`
+  const got2 = leaksOf(two)
+  check(`${n}줄 (라) PART VI 정답의 파생형이 PART II 보기에 있으면 짚는다`, got2.length === 1 && got2[0].startsWith(`PART II 보기 ${pay.VI.items[1].headword}ness — PART VI 32번 정답 ${pay.VI.items[1].headword}`), got2.join(' · '))
+
+  // 꼴이 그대로 — PART I 정답(표제어)이 PART V 의 선지에
+  const three = made()
+  three.V.result.items[0].choices[wrongIn(three.V.result.items[0])] = pay.I.items[4].answer
+  const got3 = leaksOf(three)
+  check(`${n}줄 (라) 다른 문항의 정답이 그 꼴 그대로 선지에 있어도 짚는다`, got3.length === 1 && got3[0] === `PART V 26번 선지 ${pay.I.items[4].answer} — PART I 5번 정답 ${pay.I.items[4].answer} 그대로`, got3.join(' · '))
+
+  // 단어장의 파생어 칸 — 글자로는 못 가르는 파생형 (PART II 표제어의 파생어가 PART III 의 정답)
+  const listedParts = { ...a.parts, II: a.parts.II.map((r, i) => (i === 0 ? { ...r, derivatives: [{ word: 'qqdepthk', pos: '명' }] } : r)) }
+  const four = made()
+  four.III.result.items[antonymAt].answer = 'qqdepthk'
+  const got4 = familyLeaks({ parts: listedParts, payloads: pay, byPart: four })
+  check(`${n}줄 (라) 단어장의 파생어 칸에 실린 말이면 글자가 달라도 짚는다`, got4.length === 1 && got4[0].includes(`PART II 보기 ${a.parts.II[0].headword} — PART III ${16 + antonymAt}번 정답 qqdepthk`), got4.join(' · '))
+
+  // 그 문항 자신의 정답 · PART IV 문장은 보지 않는다
+  const ivWithAnswers = { ...pay, IV: { items: pay.IV.items.map((it) => ({ ...it, sentence: `${it.sentence} ${pay.I.items.map((q) => q.answer).join(' ')} ${pay.VI.items.map((v) => v.headword).join(' ')}` })) } }
+  check(`${n}줄 (라) PART IV 문장에 다른 문항의 정답이 들어 있어도 짚지 않는다 (허용)`, leaksOf(made(), ivWithAnswers).length === 0)
+  const own = made()
+  const ownItem = own.V.result.items[1]
+  ownItem.choices[wrongIn(ownItem)] = `${ownItem.choices[ownItem.answers[0] - 1]}ness`
+  check(`${n}줄 (라) 그 문항 자신의 정답과 같은 어족인 선지는 이 검사의 일이 아니다`, leaksOf(own).length === 0, leaksOf(own).join(' · '))
+
+  // 생성 흐름 — PART 간 겹침 목록에 실린다. 정답끼리 꼴이 같은 것은 예전 검사 한 줄로만
+  const run = async (byPart) =>
+    (await withFetch([{ items: [] }, byPart.II.result, byPart.III.result, { items: [] }, fakeV(pay.V), byPart.VI.result, { items: [] }], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e' }))).out
+  const flowed = await run(two)
+  check(`${n}줄 (라) 생성 — PART 간 겹침 목록에 실린다`, flowed.crossIssues.length === 1 && flowed.crossIssues[0].startsWith('PART II 보기'), flowed.crossIssues.join(' · '))
+  const dup = made()
+  dup.II.result.distractor.word = pay.VI.items[0].headword
+  const dupOut = await run(dup)
+  check(`${n}줄 (라) 생성 — 정답끼리 꼴이 같은 것은 한 줄로만 (두 번 싣지 않는다)`, dupOut.crossIssues.length === 1 && dupOut.crossIssues[0].includes('겹쳐 나옴'), dupOut.crossIssues.join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

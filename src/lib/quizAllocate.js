@@ -13,7 +13,7 @@
 import { inflectionKey, findInflected, findWholeWord } from './duplicates.js'
 import { isPhrase } from './tokenize.js'
 import { hasQuestionBlank } from './passages.js'
-import { answerKinds, forcedSameKind, isHyphenCompound, onlyLyAdverbs, rivalSynonyms } from './quizRules.js'
+import { answerKinds, forcedSameKind, isHyphenCompound, onlyLyAdverbs, rivalSynonyms, wordFamilies } from './quizRules.js'
 
 /**
  * 그 표제어가 문장에 나오는지 — 굴절형까지(niche · niches), 불규칙형은 지문 형태(surface)로.
@@ -201,10 +201,30 @@ export function allocate(rows, { seed } = {}) {
     const passage = passageKey(row)
     return !passage || (drawnFrom.get(passage) || 0) < passageCap(headwordsIn.get(passage))
   }
+  /*
+   * 어족 — 한 시험에서 같은 어족은 한 번만 낸다. 한 표제어가 다른 표제어의 파생어이거나 어간이 같으면(접두사 un- 을 붙인 꼴 포함),
+   * 한 문항의 정답이 다른 문항의 보기 · 선지에 파생형으로 비친다. 단어장에 있는 것으로만 묶는다 (quizRules 의 wordFamilies).
+   * 이미 뽑은 말과 같은 어족인 말은 **뒤로 미룬다** — 다른 선호와 같이, 후보가 모자라면 쓴다.
+   * 순서는 지문 상한 다음이다: 상한 안에서 새 어족을 먼저, 상한 안에 새 어족이 없으면 겹치는 어족을, 그래도 모자라면 상한을 푼다.
+   */
+  const familyOf = wordFamilies(usable)
+  const drawnFamilies = new Set()
+  const newFamily = (row) => !familyOf.has(row) || !drawnFamilies.has(familyOf.get(row))
+
+  /** 뽑은 줄을 센다 — 지문별 수와 어족 */
   const countDraw = (row) => {
     const passage = passageKey(row)
     if (passage) drawnFrom.set(passage, (drawnFrom.get(passage) || 0) + 1)
+    if (familyOf.has(row)) drawnFamilies.add(familyOf.get(row))
   }
+
+  /** 뽑는 차례 [지문 상한을 지키는가, 새 어족만 뽑는가] — 앞 차례로 모자랄 때만 다음 차례로 간다 */
+  const PHASES = [
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ]
 
   /**
    * 조건에 맞는 것을 need 개까지 고르고 대장에 올린다.
@@ -230,21 +250,23 @@ export function allocate(rows, { seed } = {}) {
   /**
    * 조건(fits)에 맞는 말 가운데 선호(tiers)에 드는 것부터 고른다. 앞선 선호로 모자라면 다음 선호로 내려가고,
    * 끝까지 모자라면 조건만 맞는 말로 채운다 — 선호는 **미루는** 것이지 빼는 것이 아니다. 문항 수가 먼저다.
-   * capped 는 지문 상한을 지킬지다.
+   * capped 는 지문 상한을 지킬지, fresh 는 이미 뽑은 말과 어족이 겹치지 않는 말만 고를지다.
+   * 어족은 뽑을 때마다 다시 본다 — 한 번에 둘을 고를 때 서로 같은 어족인 말도 걸러진다.
    */
-  const takeTiers = (fits, tiers, need, capped) => {
+  const takeTiers = (fits, tiers, need, capped, fresh) => {
     const picked = []
     for (const prefer of [...tiers, () => true]) {
       if (picked.length >= need) break
-      picked.push(...take((r) => fits(r) && prefer(r), need - picked.length, capped))
+      picked.push(...take((r) => fits(r) && prefer(r) && (!fresh || newFamily(r)), need - picked.length, capped))
     }
     return picked
   }
 
-  /** 지문 상한 안에서 선호 순서대로 고르고, 그래도 모자라면 상한을 풀고 같은 순서로 채운다. */
+  /** 차례(PHASES)마다 선호 순서대로 고른다 — 지문 상한 안의 새 어족부터, 모자라면 다음 차례로. */
   const takeBy = (fits, tiers, need) => {
-    const picked = takeTiers(fits, tiers, need, true)
-    return [...picked, ...takeTiers(fits, tiers, need - picked.length, false)]
+    const picked = []
+    for (const [capped, fresh] of PHASES) picked.push(...takeTiers(fits, tiers, need - picked.length, capped, fresh))
+    return picked
   }
   // 하이픈으로 이은 조어는 출처 문장 밖에서 뜻이 서지 않는다 — PART II(영영풀이) · VI(이야기)에서 뒤로 미룬다
   const plainWord = (r) => !isHyphenCompound(r.headword)
@@ -254,8 +276,8 @@ export function allocate(rows, { seed } = {}) {
    * 보기 다섯 가운데 동사가 하나뿐이면 동사 자리 빈칸은 뜻을 몰라도 그 말이다.
    *
    * 조합(품사 하나 × 5, 품사 둘 × 3 + 2)마다 그 품사의 말을 앞에서부터 집어, 가장 앞쪽 말들로 된 조합을 쓴다.
-   * 후보 순서가 섞은 순서라 시험지마다 달라진다. 찾는 순서는 지문 상한 안에서 선호에 드는 말 → 상한 안의 모든 말 →
-   * 상한을 풀고 같은 순서다. 어디서도 못 찾으면 null — 부르는 쪽이 품사 규칙을 미루고 지금처럼 채운다.
+   * 후보 순서가 섞은 순서라 시험지마다 달라진다. 찾는 순서는 차례(PHASES)마다 선호에 드는 말 → 모든 말이다 —
+   * 지문 상한 안의 새 어족에서 먼저 찾는다. 어디서도 못 찾으면 null — 부르는 쪽이 품사 규칙을 미루고 지금처럼 채운다.
    * 품사 칸이 빈 줄은 여기서 쓰지 않는다 (무슨 품사인지 몰라 짝을 맞출 수 없다).
    */
   const takeNoLonePos = (fits, tiers) => {
@@ -271,22 +293,25 @@ export function allocate(rows, { seed } = {}) {
       }
     })
 
-    const bestOf = (items, capped) => {
+    const bestOf = (items, capped, fresh) => {
       const byPos = new Map()
       for (const item of items) {
         if (!byPos.has(item.row.pos)) byPos.set(item.row.pos, [])
         byPos.get(item.row.pos).push(item)
       }
-      // 그 품사에서 앞에서부터 count 개. 지문 상한을 지켜야 하면 이 조합이 이미 집은 것까지 세어 넘기는 줄을 건너뛴다
-      const headOf = (pos, count, drawn) => {
+      // 그 품사에서 앞에서부터 count 개. 지문 상한 · 어족은 이 조합이 이미 집은 것까지 세어, 넘기거나 겹치는 줄을 건너뛴다
+      const headOf = (pos, count, drawn, families) => {
         const out = []
         for (const item of byPos.get(pos)) {
           if (out.length === count) break
+          const family = familyOf.get(item.row)
+          if (fresh && family && families.has(family)) continue
           const passage = passageKey(item.row)
           if (capped && passage) {
             if ((drawn.get(passage) || 0) >= passageCap(headwordsIn.get(passage))) continue
             drawn.set(passage, (drawn.get(passage) || 0) + 1)
           }
+          if (family) families.add(family)
           out.push(item)
         }
         return out.length === count ? out : null
@@ -294,9 +319,10 @@ export function allocate(rows, { seed } = {}) {
       let best = null
       const consider = (shape) => {
         const drawn = new Map(drawnFrom)
+        const families = new Set(drawnFamilies)
         const chosen = []
         for (const [pos, count] of shape) {
-          const got = headOf(pos, count, drawn)
+          const got = headOf(pos, count, drawn, families)
           if (!got) return
           chosen.push(...got)
         }
@@ -311,9 +337,9 @@ export function allocate(rows, { seed } = {}) {
       return best ? best.chosen.sort((a, b) => a.rank - b.rank).map((c) => c.row) : null
     }
 
-    for (const capped of [true, false]) {
+    for (const [capped, fresh] of PHASES) {
       for (let tier = 0; tier <= tiers.length; tier += 1) {
-        const chosen = bestOf(ordered.filter((o) => o.tier <= tier), capped)
+        const chosen = bestOf(ordered.filter((o) => o.tier <= tier), capped, fresh)
         if (!chosen) continue
         for (const row of chosen) {
           ledger.add(inflectionKey(row.headword))
@@ -330,9 +356,13 @@ export function allocate(rows, { seed } = {}) {
   // IV — 동사. 어구는 형태 변형 문항에 맞지 않아 제외한다.
   // 출처 문장에 요약문 빈칸 (A)·(B) 가 남은 동사도 뺀다 — 문항에 빈칸이 둘 찍힌다 (Week 09 검수 24번)
   const verbs = pool.filter(isQuizVerb)
-  parts.IV = takeDiverseVerbs(verbs, 5, ledger, { allowed: underCap, onPick: countDraw })
-  // 지문 상한 안에서 다섯을 못 채웠으면 상한을 풀고 이어 뽑는다
-  if (parts.IV.length < 5) takeDiverseVerbs(verbs, 5, ledger, { onPick: countDraw, picked: parts.IV })
+  parts.IV = []
+  // 지문 상한 안의 새 어족에서 다섯을 못 채웠으면 다음 차례로 넘어가 이어 뽑는다
+  for (const [capped, fresh] of PHASES) {
+    if (parts.IV.length >= 5) break
+    const allowed = (r) => (!capped || underCap(r)) && (!fresh || newFamily(r))
+    takeDiverseVerbs(verbs, 5, ledger, { allowed, onPick: countDraw, picked: parts.IV })
+  }
 
   // III — 파생 2 · 유의 1 · 반의 2. 세 갈래를 각각 채운다
   // 파생어 두 문항은 같은 유형이 되지 않게 고른다 — 둘째는 첫째와 "어느 후보를 골라도 같은 방식" 인 말을 건너뛴다
@@ -390,10 +420,10 @@ export function allocate(rows, { seed } = {}) {
   // 남아 있어도 상한 안의 유의어가 겹치는 말을 쓴다. 실제 단어장에서 그런 시험지가 2% → 10% 로 늘지만 상한을 넘기는 시험지는 없다.
   // 겹치는 문항은 PART I 점검이 채점 참고에 올린다. 순서를 뒤집지 말 것
   const one = []
-  for (const capped of [true, false]) {
+  for (const [capped, fresh] of PHASES) {
     const phraseRoom = Math.min(10 - one.length, 4 - one.filter(isPhraseRow).length)
-    one.push(...takeTiers((r) => isPhraseRow(r) && hidden(r), narrowFirst, phraseRoom, capped))
-    one.push(...takeTiers(hidden, narrowFirst, 10 - one.length, capped))
+    one.push(...takeTiers((r) => isPhraseRow(r) && hidden(r), narrowFirst, phraseRoom, capped, fresh))
+    one.push(...takeTiers(hidden, narrowFirst, 10 - one.length, capped, fresh))
   }
   one.push(...takeBy(() => true, narrowFirst, 10 - one.length))
   parts.I = one
