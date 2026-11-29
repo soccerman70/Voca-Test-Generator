@@ -529,6 +529,56 @@ export function partFourNotes(result) {
   return notes
 }
 
+/**
+ * PART IV — **이 문장만으로는 정답 말고도 문법상 맞는 다른 시제 · 수의 꼴.** { [rowId]: ['그 꼴', …] } — 그런 꼴이 있는 문항만.
+ *
+ * 정답은 지문에 나온 형태다. 지문에서는 앞 문장이 시제를 정해 주지만 시험지에는 문장 하나만 실려, 시간 표현도 다른 동사도 없는 문장은
+ * 과거형이 정답이어도 현재형이 그대로 들어간다 — 그렇게 쓴 학생을 틀렸다고 할 수 없다. 문장을 읽어야 알 수 있는 일이라
+ * 형태 근거를 만들 때 AI 가 함께 적는다 (others). 정답과 같은 글자 · 겹친 말 · 빈 값 · 글자가 아닌 값은 버린다.
+ * 그 칸 없이 만든 예전 시험지나 실패한 결과면 빈 객체다 (짚을 것이 없다).
+ *
+ * @param {{items?: Array<{id, others?: string[]}>}} result PART IV 형태 근거 결과 (gen.byPart.IV.result)
+ * @param {Array<{rowId, answer}>} items PART IV 문항 (buildPartIV 의 items)
+ */
+export function partFourOthers(result, items) {
+  const answerOf = new Map((items || []).map((it) => [String(it.rowId), String(it.answer || '').trim().toLowerCase()]))
+  const out = {}
+  for (const c of result?.items || []) {
+    const seen = new Set([answerOf.get(String(c?.id)) || ''])
+    const forms = []
+    for (const raw of Array.isArray(c?.others) ? c.others : []) {
+      const form = typeof raw === 'string' ? raw.trim() : ''
+      if (!form || seen.has(form.toLowerCase())) continue
+      seen.add(form.toLowerCase())
+      forms.push(form)
+    }
+    if (forms.length) out[String(c.id)] = forms
+  }
+  return out
+}
+
+/**
+ * 그런 문항에 화면이 붙이는 한 줄. 지문의 바로 앞 문장을 붙이면 시제 · 수가 정해질 수 있다 — 붙이는 것은 이미 있는 처리다(앞뒤 문장 붙이기).
+ * 문장을 붙인 뒤에는 경고가 아니라 확인할 일로 알린다: 붙인 글로 정해지는지는 코드가 알 수 없다.
+ *
+ * @param {string[]} [others] partFourOthers 의 한 칸
+ * @param {{attached?: boolean, atStart?: boolean, atEnd?: boolean}} [state] attached — 앞이나 뒤 문장을 붙여 두었다.
+ *   atStart · atEnd — 붙일 앞 · 뒤 문장이 없다 (지문의 첫 · 끝 문장이거나, 지문 없이 단어장만 불러왔다)
+ * @returns {{ open: boolean, text: string } | null} open — 아직 문장을 붙이지 않았다 (노란 줄로 짚는다). 다른 꼴이 없으면 null
+ */
+export function openFormNote(others, { attached = false, atStart = false, atEnd = false } = {}) {
+  const forms = (others || []).join(' · ')
+  if (!forms) return null
+  const head = `이 문장만으로는 ${forms} 도 문법상 맞습니다`
+  if (attached) return { open: false, text: `${head} — 문장을 붙여 두었습니다. 붙인 글로 시제 · 수가 정해지는지 확인하세요.` }
+  const fix = !atStart
+    ? '앞 문장을 붙여 시제 · 수가 정해지게 하세요.'
+    : !atEnd
+      ? '지문의 첫 문장이라 앞 문장이 없습니다. 뒤 문장을 붙이거나 배정을 다시 해 보세요.'
+      : '붙일 앞뒤 문장이 없습니다. 배정을 다시 하거나, 그 꼴도 정답으로 인정할지 정해 두세요.'
+  return { open: true, text: `${head} — ${fix}` }
+}
+
 /* ------------------------------------------------------------------ */
 /* PART III 파생어 문항 — 어미와 파생 방식                              */
 /* ------------------------------------------------------------------ */

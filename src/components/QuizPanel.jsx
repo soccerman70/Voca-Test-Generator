@@ -13,7 +13,7 @@ import {
 } from '../lib/quizClient.js'
 import { downloadTest, downloadAnswers, testHeadParts, wrongReasons } from '../lib/exportDocx.js'
 import { DEFAULT_TITLE } from '../lib/exportXlsx.js'
-import { partThreeAnswers, partFourNotes, recentStoryNames } from '../lib/quizRules.js'
+import { partThreeAnswers, partFourNotes, partFourOthers, openFormNote, recentStoryNames } from '../lib/quizRules.js'
 
 let quizSeq = 0
 
@@ -144,6 +144,8 @@ function QuizBody({ quiz }) {
   const partINotes = useMemo(() => partOneNotes(gen?.byPart?.I?.result, partI, meanings), [gen, partI, meanings])
   // PART IV 정답 형태의 근거 (AI 가 적는다) — 문항 아래와 정답해설의 형태 줄에 실린다
   const formNotes = useMemo(() => partFourNotes(gen?.byPart?.IV?.result), [gen])
+  // 문장만으로는 다른 시제 · 수의 꼴도 맞는 PART IV 문항 (같은 호출에서 AI 가 적는다) — 문항 아래에 노란 줄로 짚는다
+  const otherForms = useMemo(() => partFourOthers(gen?.byPart?.IV?.result, partIV.items), [gen, partIV])
   // 다른 문항의 정답이 문항 글에 드러나는 곳 — 앞뒤 문장을 붙일 때마다 다시 본다
   const exposures = useMemo(
     () => answerExposures({ partI, partIV, partIVTexts, gen }),
@@ -475,7 +477,8 @@ function QuizBody({ quiz }) {
             </p>
             <p className="hint" style={{ margin: 0 }}>
               출처 문장을 그대로 쓰고 동사 자리를 빈칸으로 두었습니다. 그 문장만으로 뜻을 유추하기 어려우면 앞뒤
-              문장을 붙이세요. 유추가 가능하면 붙이지 않는 편이 낫고, 한 문항은 40단어를 넘지 않아야 합니다.
+              문장을 붙이세요. 유추가 가능하면 붙이지 않는 편이 낫고, 한 문항은 40단어를 넘지 않아야 합니다. 문장만으로는
+              다른 시제 · 수의 꼴도 맞는 문항은 문항 아래에 짚어 둡니다 — 앞 문장을 붙이면 정해질 수 있습니다.
             </p>
 
             {/* 학생이 써야 하는 다른 문항의 정답이 글에 그대로 보이는 곳 (Week 03 검수 23 · 24 · 25번) */}
@@ -496,6 +499,7 @@ function QuizBody({ quiz }) {
                 passages={passages}
                 rows={rows}
                 note={formNotes[it.rowId]}
+                others={otherForms[it.rowId]}
                 warnings={exposures.filter((e) => e.rowId === it.rowId)}
                 onAdjust={adjust}
               />
@@ -948,11 +952,15 @@ function PartFourForms({ data, hasGen, busy, onMake }) {
 /**
  * 문항 하나. 앞뒤 문장을 붙이고 뗄 수 있고, 40단어를 넘으면 알려준다.
  * rows 를 함께 넘겨야 표(엑셀)에서 고친 출처 문장이 지문 원문 대신 실린다 — 내려받는 문서(docData)와 같은 값을 쓴다.
+ *
+ * others — 이 문장만으로는 정답 말고도 문법상 맞는 다른 시제 · 수의 꼴. 있으면 노란 줄로 짚고 앞 문장을 붙이라고 알린다.
+ * 문장을 붙인 뒤에는 경고를 내리고 확인할 일로만 남긴다 (openFormNote).
  */
-function PartFourItem({ item, passages, rows, note, warnings = [], onAdjust }) {
+function PartFourItem({ item, passages, rows, note, others, warnings = [], onAdjust }) {
   const r = renderPartIVItem(item, passages, rows)
+  const open = openFormNote(others, { attached: item.before > 0 || item.after > 0, atStart: r.atStart, atEnd: r.atEnd })
   return (
-    <div className={`quiz-item${r.overLimit || warnings.length ? ' over' : ''}`}>
+    <div className={`quiz-item${r.overLimit || warnings.length || open?.open ? ' over' : ''}`}>
       <div className="qi-head">
         <span className="qi-no">{item.no}</span>
         <span className="qi-form">{FORM_LABEL[item.form]}</span>
@@ -963,6 +971,7 @@ function PartFourItem({ item, passages, rows, note, warnings = [], onAdjust }) {
 
       <p className="qi-text">{r.text}</p>
       {note && <p className="qi-note">형태 · {note}</p>}
+      {open && <p className={open.open ? 'qi-warn' : 'qi-note'}>{open.text}</p>}
       {warnings.map((w) => (
         <p key={w.text} className="qi-warn">
           {w.text}

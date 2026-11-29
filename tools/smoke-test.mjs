@@ -2510,5 +2510,49 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 — 그렇게 낸 두 문항은 검사가 짚는다`, checkPart('III', made37).filter((x) => x.includes('표제어에서 -ly 만 뗀 꼴')).length === 2, checkPart('III', made37).filter((x) => x.includes('단순 -ly')).join(' · '))
 }
 
+/* 38. PART IV — 문장만으로 시제 · 수가 정해지는지 -------------------- */
+console.log('\n[38] PART IV — 이 문장만으로는 다른 시제 · 수의 꼴도 맞는 문항을 짚는다 (앞 문장을 붙여 고친다)')
+const { partFourOthers, openFormNote } = await import('../src/lib/quizRules.js')
+const { buildPartIVFormPrompt: formPrompt38 } = await import('../server/quizPrompts.js')
+const ivItems38 = [
+  { rowId: 'f1', no: 21, answer: 'zorked', base: 'zork', sentence: 'He zorked the plan wisely.' },
+  { rowId: 'f2', no: 22, answer: 'zorks', base: 'zork', sentence: 'Yesterday she zorks it.' },
+  { rowId: 'f3', no: 23, answer: 'zorking', base: 'zork', sentence: 'They kept zorking it.' },
+]
+const prompt38 = formPrompt38({ items: ivItems38.map((it) => ({ id: it.rowId, no: it.no, sentence: it.sentence.replace(it.answer, '_____'), answer: it.answer, base: it.base })) })
+check('프롬프트 — 칸 하나(others)를 더해 문장만으로 맞는 다른 꼴을 받는다', prompt38.includes('others — **이 문장만 보고는 정답 말고도 문법상 맞는, 같은 동사의 다른 시제 · 수의 꼴.**') && prompt38.includes('"others": []') && prompt38.includes('others 는 그런 꼴이 없으면 빈 배열이다'))
+check('프롬프트 — 형태 근거(form · basis)는 그대로 · 검수에서 걸린 낱말은 없다', prompt38.includes('- form — 정답의 형태 이름') && prompt38.includes('- basis — ') && !/accumulat|portrait|wealth/i.test(prompt38))
+const result38 = { items: [
+  { id: 'f1', form: '과거형', basis: '시제 단서 없음', others: ['zorks', ' Zorked ', 'zorks', '', 7, 'zork'] },
+  { id: 'f2', form: '3인칭 단수 현재', basis: '주어 she 가 단수', others: [] },
+  { id: 'f3', form: '동명사', basis: 'kept 뒤' },
+] }
+const others38 = partFourOthers(result38, ivItems38)
+check('다른 꼴이 있는 문항만 — 정답과 같은 글자 · 겹친 말 · 빈 값 · 글자가 아닌 값은 버린다', JSON.stringify(others38) === '{"f1":["zorks","zork"]}', JSON.stringify(others38))
+check('그 칸 없이 만든 예전 결과 · 실패한 결과 · 결과가 없으면 짚을 것이 없다',
+  Object.keys(partFourOthers({ items: [{ id: 'f1', form: '과거형', basis: 'x' }] }, ivItems38)).length === 0 && Object.keys(partFourOthers(undefined, ivItems38)).length === 0 && Object.keys(partFourOthers({ error: 'x' }, ivItems38)).length === 0)
+const open38 = openFormNote(others38.f1)
+check('화면 줄 — 문장을 붙이지 않았으면 노란 줄: 앞 문장을 붙이라고 알린다', open38.open === true && open38.text === '이 문장만으로는 zorks · zork 도 문법상 맞습니다 — 앞 문장을 붙여 시제 · 수가 정해지게 하세요.', open38.text)
+check('화면 줄 — 지문의 첫 문장이면 뒤 문장 · 다시 배정을 권한다', openFormNote(others38.f1, { atStart: true }).open === true && openFormNote(others38.f1, { atStart: true }).text.includes('앞 문장이 없습니다. 뒤 문장을 붙이거나 배정을 다시'))
+check('화면 줄 — 붙일 문장이 아예 없으면(지문 없이 불러온 단어장) 다시 배정하거나 그 꼴을 인정할지 정하라고 알린다',
+  openFormNote(others38.f1, { atStart: true, atEnd: true }).open === true && openFormNote(others38.f1, { atStart: true, atEnd: true }).text.includes('붙일 앞뒤 문장이 없습니다. 배정을 다시 하거나, 그 꼴도 정답으로 인정할지'))
+const attached38 = openFormNote(others38.f1, { attached: true, atStart: true })
+check('화면 줄 — 문장을 붙인 뒤에는 경고를 내리고 확인할 일로 남긴다', attached38.open === false && attached38.text.includes('문장을 붙여 두었습니다') && attached38.text.includes('zorks · zork'), attached38.text)
+check('화면 줄 — 다른 꼴이 없는 문항에는 아무 줄도 없다', openFormNote(others38.f2) === null && openFormNote(undefined, { attached: true }) === null && openFormNote([]) === null)
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const pay = payloadsOf(a.parts)
+  const items = buildIV25(a.parts.IV).items
+  // AI 가 둘째 문항에만 다른 꼴을 적은 결과 — 형태 이름은 정답 글자에 맞춰 둔다 (불규칙 변화는 견주지 않는다)
+  const nameOf = { base: '동사원형', third: '3인칭 단수 현재', ing: '동명사', ed: '과거형', irregular: '과거형' }
+  const fakeIV = { items: pay.IV.items.map((it, k) => ({ id: it.id, form: nameOf[verbForm(it.answer, it.base)], basis: '단서', others: k === 1 ? [`${it.base}zz`] : [] })) }
+  const flow38 = await withFetch([fakeIV], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['IV'] }))
+  const made38 = flow38.out.byPart.IV
+  check(`${n}줄 — 생성: 형태 근거 호출 한 번에 함께 받는다 (호출이 늘지 않는다 · 재료는 출처 문장 그대로)`, flow38.sent.length === 1 && flow38.sent[0].part === 'IV' && flow38.sent[0].payload.items.every((it) => Object.keys(it).join() === 'id,no,sentence,answer,base'), `호출 ${flow38.sent.length}`)
+  const got38 = partFourOthers(made38.result, items)
+  check(`${n}줄 — 다른 꼴을 적은 문항 하나만 짚는다`, Object.keys(got38).join() === String(items[1].rowId) && got38[items[1].rowId].join() === `${items[1].base}zz`, JSON.stringify(got38))
+  check(`${n}줄 — 형태 근거 검사 · 정답해설의 형태 줄은 그대로`, made38.issues.length === 0 && Object.keys(partFourNotes(made38.result)).length === 5, made38.issues.join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)
