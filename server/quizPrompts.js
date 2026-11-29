@@ -90,12 +90,14 @@ items 는 입력 ${items.length}개 전부를 순서대로 포함해야 한다.`
  * @param {{items: Array<{id, headword, pos, meaning, synonyms?: string[], derivatives?: string[]}>}} payload
  *   synonyms · derivatives — 그 단어의 단어장 유의어 · 파생어. 끼워 넣는 보기(distractor)로 쓰면 안 되는 말로 싣는다:
  *   학생은 단어장에서 그 말을 정답과 같은 뜻 · 같은 어족으로 배웠다. 칸이 빈 단어(와 예전 재료)는 줄을 넣지 않는다.
+ *   meaning — 단어장의 우리말 뜻. 풀이는 이 뜻으로 쓰게 한다: 뜻이 여럿인 낱말은 AI 가 더 흔한 뜻으로 풀이를 쓰는데,
+ *   그 뜻이 단어장에 없으면 학생은 배운 뜻과 풀이를 맞춰 볼 수 없다. 받은 풀이가 그 뜻인지는 코드로 볼 수 없어 프롬프트로만 건다.
  */
 export function buildPartIIPrompt({ items }) {
   const body = items
     .map((it, i) => {
       const taught = [...(it.synonyms || []), ...(it.derivatives || [])]
-      return `${i + 1}. id=${it.id}  ${it.headword} (${it.pos}) — 뜻: ${it.meaning}` + (taught.length ? `\n   distractor 로 쓰지 말 말: ${taught.join(', ')}` : '')
+      return `${i + 1}. id=${it.id}  ${it.headword} (${it.pos}) — 단어장 뜻: ${it.meaning}` + (taught.length ? `\n   distractor 로 쓰지 말 말: ${taught.join(', ')}` : '')
     })
     .join('\n')
 
@@ -106,6 +108,8 @@ ${COMMON}
 아래 ${items.length}개 단어 각각의 **영영풀이**를 쓰고, 오답용 단어(distractor) 1개를 함께 골라라.
 
 ## 영영풀이 규칙
+- **풀이는 단어장 뜻으로 쓴다.** 단어마다 적힌 "단어장 뜻" 이 학생이 그 단어를 배운 뜻이다. 풀이는 그 뜻으로 쓴다 — 더 흔한 다른 뜻으로 쓰지 마라.
+  그 단어에 더 널리 알려진 뜻이 따로 있어도 마찬가지다. 단어장 뜻이 쉼표로 여럿이면 그 뜻들 안에서 쓰고, 적히지 않은 뜻을 끌어오지 마라.
 - 길이는 **10~20 단어**. 한 문장으로 쓴다.
 - 핵심 의미를 1~2개 속성으로 풀어 설명한다.
   "based on", "in a manner that", "having", "able to be", "tending to" 같은 구조어를 활용한다.

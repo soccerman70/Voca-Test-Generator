@@ -2440,9 +2440,9 @@ const iiPayload = payloadsOf({ ...plain.parts, II: iiRows }).II
 check('재료 — 정답마다 단어장 유의어 · 파생어를 함께 넘긴다 (품사 꼬리 없이 낱말만)',
   iiPayload.items[0].synonyms.join() === `${stemOf(511)},${stemOf(512)}` && iiPayload.items[0].derivatives.join() === `${stemOf(501)}ness` && iiPayload.items[1].synonyms.length === 0 && iiPayload.items[1].derivatives.length === 0, JSON.stringify(iiPayload.items[0]))
 const iiPrompt = buildPartIIPrompt(iiPayload)
-check('프롬프트 — 단어마다 "distractor 로 쓰지 말 말" 에 유의어 · 파생어', iiPrompt.includes(`${stemOf(501)} (형) — 뜻: 뜻 ii1\n   distractor 로 쓰지 말 말: ${stemOf(511)}, ${stemOf(512)}, ${stemOf(501)}ness`), iiPrompt.slice(iiPrompt.indexOf('## 대상 단어'), iiPrompt.indexOf('## 대상 단어') + 160))
+check('프롬프트 — 단어마다 "distractor 로 쓰지 말 말" 에 유의어 · 파생어', iiPrompt.includes(`${stemOf(501)} (형) — 단어장 뜻: 뜻 ii1\n   distractor 로 쓰지 말 말: ${stemOf(511)}, ${stemOf(512)}, ${stemOf(501)}ness`), iiPrompt.slice(iiPrompt.indexOf('## 대상 단어'), iiPrompt.indexOf('## 대상 단어') + 160))
 check('프롬프트 — "이 말들은 distractor 로 쓰지 마라"', iiPrompt.includes('대상 단어의 단어장 유의어 · 파생어는 쓰면 안 된다') && iiPrompt.includes('이 말들은 distractor 로 쓰지 마라'))
-check('프롬프트 — 유의어 · 파생어 칸이 빈 단어는 줄이 없다', iiPrompt.split('distractor 로 쓰지 말 말:').length === 2 && iiPrompt.includes(`2. id=ii2  ${stemOf(502)} (부) — 뜻: 뜻 ii2\n\n## 출력 형식`))
+check('프롬프트 — 유의어 · 파생어 칸이 빈 단어는 줄이 없다', iiPrompt.split('distractor 로 쓰지 말 말:').length === 2 && iiPrompt.includes(`2. id=ii2  ${stemOf(502)} (부) — 단어장 뜻: 뜻 ii2\n\n## 출력 형식`))
 const oldIIPayload = { items: iiRows.map((r) => ({ id: r.id, headword: r.headword, pos: r.pos, meaning: r.meaning })) }
 check('프롬프트 — 유의어 · 파생어를 넘기지 않던 예전 재료도 그대로 만든다', !buildPartIIPrompt(oldIIPayload).includes('distractor 로 쓰지 말 말:') && buildPartIIPrompt(oldIIPayload).includes(`2. id=ii2  ${stemOf(502)}`))
 check('프롬프트 — 검수에서 걸린 낱말은 없다', !/accumulat|acquire/i.test(iiPrompt))
@@ -2552,6 +2552,21 @@ for (const { n, book } of BOOKS) {
   const got38 = partFourOthers(made38.result, items)
   check(`${n}줄 — 다른 꼴을 적은 문항 하나만 짚는다`, Object.keys(got38).join() === String(items[1].rowId) && got38[items[1].rowId].join() === `${items[1].base}zz`, JSON.stringify(got38))
   check(`${n}줄 — 형태 근거 검사 · 정답해설의 형태 줄은 그대로`, made38.issues.length === 0 && Object.keys(partFourNotes(made38.result)).length === 5, made38.issues.join(' · '))
+}
+
+/* 39. PART II 풀이는 단어장 뜻으로 ---------------------------------- */
+console.log('\n[39] PART II 풀이는 단어장 뜻으로 — 더 흔한 다른 뜻으로 쓰지 않는다')
+const meaningRows = [{ ...capRow('mm1', stemOf(531), '형', 1), meaning: '뜻 가, 뜻 나' }, { ...capRow('mm2', stemOf(532), '부', 2), meaning: '뜻 다' }]
+const meaningPayload = payloadsOf({ ...plain.parts, II: meaningRows }).II
+const meaningPrompt = buildPartIIPrompt(meaningPayload)
+check('재료 — 단어마다 단어장의 우리말 뜻을 넘긴다', meaningPayload.items.map((it) => it.meaning).join('|') === '뜻 가, 뜻 나|뜻 다')
+check('프롬프트 — 단어마다 "단어장 뜻" 으로 싣는다 (쉼표로 여럿인 뜻도 그대로)', meaningPrompt.includes(`1. id=mm1  ${stemOf(531)} (형) — 단어장 뜻: 뜻 가, 뜻 나`) && meaningPrompt.includes(`2. id=mm2  ${stemOf(532)} (부) — 단어장 뜻: 뜻 다`))
+check('프롬프트 — 풀이는 그 뜻으로 쓴다 · 더 흔한 다른 뜻으로 쓰지 마라', meaningPrompt.includes('**풀이는 단어장 뜻으로 쓴다.**') && meaningPrompt.includes('풀이는 그 뜻으로 쓴다 — 더 흔한 다른 뜻으로 쓰지 마라') && meaningPrompt.includes('적히지 않은 뜻을 끌어오지 마라'))
+check('프롬프트 — 풀이 규칙의 맨 앞에 둔다 · 검수에서 걸린 낱말은 없다', meaningPrompt.indexOf('풀이는 단어장 뜻으로 쓴다') > meaningPrompt.indexOf('## 영영풀이 규칙') && meaningPrompt.indexOf('풀이는 단어장 뜻으로 쓴다') < meaningPrompt.indexOf('길이는 **10~20 단어**') && !/stubborn/i.test(meaningPrompt))
+for (const { n, book } of BOOKS) {
+  const payload = payloadsOf(allocate(book, { seed: n }).parts).II
+  const prompt39 = buildPartIIPrompt(payload)
+  check(`${n}줄 — PART II 다섯 단어의 단어장 뜻이 모두 프롬프트에 실린다`, payload.items.length === 5 && payload.items.every((it) => it.meaning && prompt39.includes(`${it.headword} (${it.pos}) — 단어장 뜻: ${it.meaning}`)))
 }
 
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)

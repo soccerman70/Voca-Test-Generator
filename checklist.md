@@ -1716,3 +1716,18 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
 - [x] lint · 스모크 테스트 782건 통과
 - [x] README · quiz-spec (PART IV · 8장)
 - [ ] 정답해설에는 싣지 않는다 — 짚인 채로 내려받으면 채점 참고가 따로 없다. 필요하면 PART IV 카드에 "○○ 도 인정" 줄을 더할 수 있다
+
+## 7. PART II 풀이는 단어장 뜻으로
+
+- [x] `quizPrompts.js` `buildPartIIPrompt` — 단어 줄의 이름표를 `뜻:` → `단어장 뜻:` 으로, 풀이 규칙 맨 앞에
+      "풀이는 단어장 뜻으로 쓴다 … 풀이는 그 뜻으로 쓴다 — 더 흔한 다른 뜻으로 쓰지 마라 … 뜻이 쉼표로 여럿이면 그 뜻들 안에서"
+- [x] 재료는 그대로다 — 우리말 뜻은 전부터 넘기고 있었다(`basic(r).meaning`). 빠져 있던 것은 "그 뜻으로 쓰라" 는 말이다
+- [x] 스모크 테스트 [39] 6건 — 재료의 뜻, 단어 줄, 규칙 문구와 자리(검수에서 걸린 낱말은 없음), 80줄 · 100줄 단어장. [36] 의 기대값 두 줄을 새 이름표로 고침
+- [x] 실제 AI 호출 (Opus 5.5 · high, PART II 만 · 호출 1번씩 17~18초) — 완성반 Week01, 검수에서 걸린 낱말을 PART II 에 넣어서
+  - 고치기 전 프롬프트: `unwilling to change one's mind or ways despite good reasons, or very hard to remove or deal with` — 더 흔한 뜻(완고한)이 앞에 온다
+  - 고친 뒤 두 번: `difficult to deal with or change because it continues firmly in spite of efforts against it` ·
+    `hard to deal with or get rid of, continuing firmly despite repeated efforts to change or remove it` — 단어장 뜻(다루기 힘든, 끈질긴)으로만
+  - 같은 호출의 나머지 네 풀이 · 끼워 넣은 보기는 검사 0건
+- [x] lint · 스모크 테스트 788건 통과
+- [x] README · quiz-spec (PART II)
+- [ ] 받은 풀이가 단어장 뜻을 따르는지는 코드가 검사하지 못한다 — 프롬프트로만 건 규칙이다
