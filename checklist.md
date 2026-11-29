@@ -1731,3 +1731,17 @@ Week 1 시험지의 `Week #` 도 같은 길로 주차가 빠진 것이다.
 - [x] lint · 스모크 테스트 788건 통과
 - [x] README · quiz-spec (PART II)
 - [ ] 받은 풀이가 단어장 뜻을 따르는지는 코드가 검사하지 못한다 — 프롬프트로만 건 규칙이다
+
+## 확인 — 시험지 한 벌을 통째로
+
+- [x] 실제 생성 (Opus 5.5 · high, 완성반 Week01, 작업 폴더의 확인용 서버) — **전체 110초 · AI 호출 7번** (I 9초 · IV 10초 · II 13초 · III 16초 · VI 25초 · V 94초 · 점검 7초).
+      호출 수는 그대로이고, 11/28 에 잰 114~122초와 같은 범위다. 실패한 PART 없음 · PART 간 겹침 0건
+  - PART III — 파생어 두 문항 모두 단순 -ly 파생이 아님 (`circularity → circular` · `affect → affective`), 검사 0건
+  - PART IV — 다섯 문항 가운데 둘이 짚임. 둘 다 문장을 읽어 보면 맞는 지적이다
+    - `Such critics, …, sometimes ___ the image of the Internet as …` (정답 invoke) — invoked 도 맞음
+    - `… these are bad answers, … they do not help me achieve the goal — … — to which keylessness ___ an obstacle.` (정답 constituted) —
+      constitutes 도 맞음. 문장의 다른 동사가 모두 현재라 학생은 오히려 이쪽을 쓴다
+  - PART II — 검수에서 걸린 낱말이 우연히 들었고 풀이는 단어장 뜻대로 (`difficult to deal with, remove, or change, and continuing to resist efforts to solve it`). 검사 0건
+  - PART V 검사 1건(이유가 빈 오답 하나) — 이번에 고친 것과 상관없는 기존 검사다
+- [x] 네 번의 실제 호출을 합치면 PART IV 20문항 가운데 3문항이 짚였다 (0 · 0 · 1 · 2)
+- [x] 본 폴더에 반영 — 사용자가 쓰는 서버에 만들고 있는 문항이 없을 때 한 번에 (fast-forward)
