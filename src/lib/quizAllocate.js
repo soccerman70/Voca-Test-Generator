@@ -447,7 +447,8 @@ export function allocate(rows, { seed } = {}) {
   // 그런 말밖에 없으면 그대로 채운다 — 문항 수가 먼저이고, 검사(derivativeGuard)가 짚는다
   //
   // 단어장 파생어가 -ly 부사뿐인 말은 두 문항 모두에서 뒤로 미룬다 — 정답이 형용사에 -ly 만 붙인 부사가 되어
-  // 관계를 몰라도 맞힌다. 다른 어미의 파생어가 있는 말이 모자랄 때만 쓴다 (검사의 "단순 -ly 파생" 이 짚는다)
+  // 관계를 몰라도 맞힌다. 다른 어미의 파생어가 있는 말이 모자랄 때만 쓴다 (검사의 "단순 -ly 파생" 이 짚는다).
+  // 반대 방향도 같다 — 표제어가 -ly 부사이고 파생어가 거기서 -ly 만 뗀 말뿐이면 정답이 -ly 만 뗀 형용사가 된다 (onlyLyAdverbs 가 함께 본다)
   const hasDerivative = (r) => countOf(r.derivatives) >= 1
   const beyondLy = (r) => !onlyLyAdverbs(r)
   const kindsOf = (r) => answerKinds(r.headword, (r.derivatives || []).map((d) => d.word))

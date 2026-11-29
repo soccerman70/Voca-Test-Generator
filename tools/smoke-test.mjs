@@ -2470,5 +2470,45 @@ for (const { n, book } of BOOKS) {
     flow36.out.byPart.II.issues.join(' · '))
 }
 
+/* 37. PART III 단순 -ly 파생 — 반대 방향도 --------------------------- */
+console.log('\n[37] PART III 단순 -ly 파생 — 표제어가 -ly 부사이고 정답이 -ly 만 뗀 말이어도 같은 것으로 본다')
+const { lyOnly: isLyOnly } = await import('../src/lib/quizRules.js')
+check('-ly 만 붙인 꼴을 알아본다 — 철자가 바뀌는 꼴도', [['abruptly', 'abrupt'], ['readily', 'ready'], ['simply', 'simple'], ['basically', 'basic'], ['truly', 'true'], ['fully', 'full']].every(([adverb, base]) => isLyOnly(adverb, base)))
+check('-ly 만 붙인 꼴이 아니다 — 방향이 반대 · 다른 어미 · 같은 말 · 빈 값', ![['abrupt', 'abruptly'], ['abruptly', 'abruptness'], ['reply', 'rely'], ['abruptly', 'abruptly'], ['abruptly', ''], ['', 'abrupt']].some(([adverb, base]) => isLyOnly(adverb, base)))
+const lyHead = (headword, pos, ...derivatives) => onlyLyAdverbs({ headword, pos, derivatives: derivatives.map(([word, dpos]) => ({ word, pos: dpos })) })
+check('배정 — 표제어가 -ly 부사이고 파생어가 -ly 만 뗀 말뿐이면 미루는 말이다', lyHead('abruptly', '부', ['abrupt', '형']) && lyHead('readily', '부', ['ready', '형']) && lyHead('abruptly', '', ['abrupt']))
+check('배정 — 다른 어미의 파생어가 하나라도 있거나, 표제어가 부사가 아니면 미루지 않는다',
+  !lyHead('abruptly', '부', ['abrupt', '형'], ['abruptness', '명']) && !lyHead('friendly', '형', ['friend', '명']) && !lyHead('abruptly', '부'))
+check('배정 — 예전 방향(-ly 부사뿐)은 그대로', lyHead('abrupt', '형', ['abruptly', '부']) && !lyHead('abrupt', '형', ['abruptly', '부'], ['abruptness', '명']))
+check('파생 방식 셈 — -ly 만 뗀 후보는 다른 후보가 있으면 뺀다 (하나뿐이면 그것을 센다)',
+  [...answerKinds('abruptly', ['abrupt', 'abruptness (명)'])].join() === [...answerKinds('abruptly', ['abruptness'])].join() && answerKinds('abruptly', ['abrupt (형)']).size === 1,
+  [...answerKinds('abruptly', ['abrupt', 'abruptness (명)'])].join())
+const lyIssues = (headword, answer) => checkPart('III', { items: [{ id: 'x', kind: 'derivative', left: 'a', right: 'b', headword, answer, hint: '' }] }).filter((x) => x.includes('단순 -ly'))
+check('검사 — 표제어에서 -ly 만 뗀 정답을 짚는다', lyIssues('abruptly', 'abrupt').join() === 'abruptly — 정답이 단순 -ly 파생(abrupt · 표제어에서 -ly 만 뗀 꼴)', lyIssues('abruptly', 'abrupt').join())
+check('검사 — 철자가 바뀌는 꼴도 짚는다 (readily · simply · basically)', lyIssues('readily', 'ready').length === 1 && lyIssues('simply', 'simple').length === 1 && lyIssues('basically', 'basic').length === 1)
+check('검사 — 예전 방향은 예전 글 그대로, 한 문항에 한 줄만', lyIssues('abrupt', 'abruptly').join() === 'abrupt — 정답이 단순 -ly 파생(abruptly)')
+check('검사 — -ly 표제어라도 다른 어미의 정답이면 짚지 않는다', lyIssues('abruptly', 'abruptness').length === 0 && lyIssues('supply', 'supplier').length === 0)
+const iiiPrompt37 = buildPartIIIPrompt({ derivative: [], synonym: [], antonym: [] })
+check('프롬프트 — 반대 방향도 고르지 말 것 · 검수에서 걸린 낱말은 없다', iiiPrompt37.includes('반대 방향도 같다 — 표제어가 -ly 부사이면') && iiiPrompt37.includes('-ly 만 뗀 형용사는 고르지 마라') && !/interrogativ/i.test(iiiPrompt37))
+for (const { n, book } of BOOKS) {
+  // 부사 표제어를 -ly 꼴로 바꾸고 파생어를 -ly 만 뗀 형용사 하나로 — 예전에는 미루지 않던 말이다
+  const reverseBook = book.map((r) => (r.pos === '부' ? { ...r, headword: `${r.headword}ly`, surface: `${r.headword}ly`, sentence: `They saw ${r.headword}ly there.`, derivatives: [{ word: r.headword, pos: '형' }] } : r))
+  const reverseRows = reverseBook.filter((r) => r.pos === '부')
+  let picked37 = 0, short37 = 0, notOk37 = 0
+  for (const seed of SEEDS) {
+    const a = allocate(reverseBook, { seed })
+    if (!a.ok) notOk37 += 1
+    if (a.parts.III.derivative.length !== 2) short37 += 1
+    picked37 += a.parts.III.derivative.filter((r) => r.pos === '부').length
+  }
+  check(`${n}줄 — -ly 만 뗀 파생어뿐인 부사 표제어 ${reverseRows.length}개는 파생어 문항에 들지 않는다 (200번 배정)`, reverseRows.length >= 8 && reverseRows.every(onlyLyAdverbs) && picked37 === 0 && short37 === 0 && notOk37 === 0, `뽑힌 문항 ${picked37} · 못 채움 ${short37}`)
+  // 파생어가 달린 말이 그런 부사뿐이면 그 말로 채운다 (미루는 것이지 빼는 것이 아니다) — 받은 뒤 검사가 짚는다
+  const onlyReverse = reverseBook.map((r) => (r.pos === '부' ? r : { ...r, derivatives: [] }))
+  const forced = allocate(onlyReverse, { seed: n })
+  check(`${n}줄 — 파생어가 달린 말이 그런 부사뿐이면 그 말로 두 문항을 채운다`, forced.ok && forced.parts.III.derivative.length === 2 && forced.parts.III.derivative.every((r) => r.pos === '부'))
+  const made37 = { items: forced.parts.III.derivative.map((r) => ({ id: r.id, kind: 'derivative', left: 'a', right: 'b', headword: r.headword, answer: r.derivatives[0].word, hint: '' })) }
+  check(`${n}줄 — 그렇게 낸 두 문항은 검사가 짚는다`, checkPart('III', made37).filter((x) => x.includes('표제어에서 -ly 만 뗀 꼴')).length === 2, checkPart('III', made37).filter((x) => x.includes('단순 -ly')).join(' · '))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

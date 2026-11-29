@@ -27,6 +27,7 @@ import {
   derivativeGuard,
   storyNames,
   sameFamily,
+  lyOnly,
 } from './quizRules.js'
 
 /**
@@ -333,7 +334,9 @@ function checkIII(result) {
 
   for (const it of items) {
     if (it.kind === 'derivative') {
+      // 단순 -ly 파생은 양쪽 방향 모두 — 정답이 -ly 를 붙인 부사여도, 표제어(-ly 부사)에서 -ly 만 뗀 말이어도 관계를 몰라도 맞힌다
       if (/ly$/i.test(it.answer || '')) issues.push(`${it.headword} — 정답이 단순 -ly 파생(${it.answer})`)
+      else if (lyOnly(it.headword, it.answer)) issues.push(`${it.headword} — 정답이 단순 -ly 파생(${it.answer} · 표제어에서 -ly 만 뗀 꼴)`)
       if (it.hint) issues.push(`${it.headword} — 파생어 문항에는 첫 글자를 주지 않는다`)
     } else if (!it.hint) {
       issues.push(`${it.headword} — 첫 글자 힌트가 없음`)

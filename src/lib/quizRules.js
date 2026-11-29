@@ -644,26 +644,47 @@ export function sameEnding(x, y) {
 }
 
 /**
+ * adverb 가 base 에 -ly 만 붙인 꼴인지 — quick · quickly. 철자가 바뀌는 꼴도 같은 것으로 본다:
+ * happy · happily (y → i), simple · simply (-le → -ly), basic · basically (-ic + -ally), true · truly (e 탈락), full · fully (-ll + -y).
+ *
+ * "단순 -ly 파생" 은 양쪽 방향 모두다 — 표제어에 -ly 를 붙인 부사가 정답이어도, 표제어(-ly 부사)에서 -ly 만 뗀 말이 정답이어도
+ * 관계를 몰라도 -ly 를 붙이거나 떼어 맞힌다. 어느 쪽이 표제어인지는 부르는 쪽이 정한다.
+ */
+export function lyOnly(adverb, base) {
+  const a = lower(adverb)
+  const b = lower(base)
+  if (!b || a === b || !a.endsWith('ly')) return false
+  return [`${b}ly`, `${b.replace(/y$/, 'i')}ly`, `${b.replace(/le$/, '')}ly`, `${b}ally`, `${b.replace(/e$/, '')}ly`, `${b.replace(/ll$/, 'l')}ly`].includes(a)
+}
+
+/**
  * 표제어의 파생어 후보로 정답을 만들 때 나올 수 있는 파생 방식들.
- * 단순 -ly 파생은 정답으로 쓰지 않으므로(checkIII), 다른 후보가 있으면 셈에서 뺀다.
+ * 단순 -ly 파생(-ly 로 끝나는 후보 · 표제어에서 -ly 만 뗀 후보)은 정답으로 쓰지 않으므로(checkIII), 다른 후보가 있으면 셈에서 뺀다.
  * @param {string} headword
  * @param {string[]} words 파생어 후보. `archive (명)` 처럼 품사가 붙어 있어도 된다
  * @returns {Set<string>}
  */
 export function answerKinds(headword, words) {
   const list = (words || []).map((w) => String(w || '').replace(/\s*\([^)]*\)\s*$/, '').trim()).filter(Boolean)
-  const usable = list.filter((w) => !/ly$/i.test(w))
+  const usable = list.filter((w) => !/ly$/i.test(w) && !lyOnly(headword, w))
   return new Set((usable.length ? usable : list).map((w) => derivationKind(headword, w)).filter(Boolean))
 }
 
 /**
- * 단어장 파생어가 -ly 부사뿐인 표제어인지 — 파생어 문항으로 내면 정답이 형용사에 -ly 만 붙인 부사가 된다.
- * 그런 정답은 관계를 몰라도 -ly 를 붙여 맞힌다. 배정에서 파생어 문항 후보를 고를 때 뒤로 미룬다 (quizAllocate).
- * 품사가 적혀 있으면 부사일 때만 센다 (friendly 는 형용사다). 파생어가 없는 표제어는 해당 없다.
+ * 단어장 파생어가 단순 -ly 파생뿐인 표제어인지 — 파생어 문항으로 내면 정답이 관계를 몰라도 -ly 를 붙이거나 떼어 맞는 말이 된다.
+ * 배정에서 파생어 문항 후보를 고를 때 뒤로 미룬다 (quizAllocate). 두 방향을 모두 본다.
+ *   - 파생어가 -ly 부사 — 정답이 형용사에 -ly 만 붙인 부사가 된다. 품사가 적혀 있으면 부사일 때만 센다 (friendly 는 형용사다)
+ *   - 표제어가 -ly 부사이고 파생어가 거기서 -ly 만 뗀 말 — 정답이 -ly 만 뗀 형용사가 된다. 표제어의 품사가 적혀 있으면 부사일 때만 센다
+ * 파생어 가운데 하나라도 다른 어미면 해당 없다 (그 말을 정답으로 낼 수 있다). 파생어가 없는 표제어도 해당 없다.
  */
 export function onlyLyAdverbs(row) {
   const list = (row?.derivatives || []).filter((d) => String(d?.word || '').trim())
-  return list.length > 0 && list.every((d) => /ly$/i.test(String(d.word).trim()) && (!d.pos || d.pos === '부'))
+  const adverbHead = !row?.pos || row.pos === '부'
+  const simple = (d) => {
+    const word = String(d.word).trim()
+    return (/ly$/i.test(word) && (!d.pos || d.pos === '부')) || (adverbHead && lyOnly(row?.headword, word))
+  }
+  return list.length > 0 && list.every(simple)
 }
 
 /** 두 표제어가 어느 후보를 골라도 같은 방식의 정답밖에 못 내는지 (둘 다 -al 을 떼는 말뿐일 때) */
