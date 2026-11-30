@@ -63,6 +63,13 @@ check(
   splitSentences('Dr. Kim arrived at 9 a.m. He was late.').length === 2,
   JSON.stringify(splitSentences('Dr. Kim arrived at 9 a.m. He was late.'))
 )
+// 사람 이름의 머리글자(대문자 낱말 + 대문자 한 글자 + 마침표)에서는 끊지 않는다 — 성부터가 다음 문장이 되면 앞 문장을 붙일 때 잘린 문장이 실린다
+const initialText = 'A report by Mina K. Park and Jun Seo drew wide attention. The team tested forty students.'
+const initialSents = splitSentences(initialText)
+check('이름 머리글자에서 안 끊김', initialSents.length === 2 && initialSents[0] === 'A report by Mina K. Park and Jun Seo drew wide attention.', JSON.stringify(initialSents))
+check('머리글자 뒤의 낱말로 찾아도 온 문장이 나온다', sentenceAt(initialText, initialText.indexOf('Park')) === initialSents[0])
+check('앞 낱말이 소문자로 시작하면 머리글자가 아니다 — 문장의 끝', splitSentences('She picked option B. Then she left.').length === 2, JSON.stringify(splitSentences('She picked option B. Then she left.')))
+check('머리글자로 글이 끝나도 문장을 잃지 않는다', splitSentences('The prize went to Mina K.').join('|') === 'The prize went to Mina K.')
 
 /* 5. 품사 추정 (문맥) · 난이도 · 메타 집계 ------------------------ */
 console.log('\n[5] 품사 추정 (문맥 기반)')

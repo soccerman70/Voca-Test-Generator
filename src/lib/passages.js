@@ -692,6 +692,13 @@ export function removePassage(passages, index) {
 const ABBREV = /\b(?:Mr|Mrs|Ms|Dr|Prof|St|Jr|Sr|vs|etc|e\.g|i\.e|approx|Inc|Ltd|Co|Fig|No|cf)\.$/i
 
 /**
+ * 사람 이름의 머리글자로 끝난 조각 — "대문자로 시작하는 낱말 + 공백 + 대문자 한 글자 + 마침표" (… Mina K.).
+ * 이름이 아직 끝나지 않았으므로 약어와 똑같이 문장을 끝내지 않고 다음 조각과 잇는다. 여기서 끊으면 성(姓)부터가 다음 문장이 되어,
+ * PART IV 에서 앞 문장을 붙일 때 잘린 문장이 실린다. 앞 낱말이 소문자로 시작하면(… option B.) 이름이 아니라 문장의 끝이다.
+ */
+const NAME_INITIAL = /(?:^|[^A-Za-z])[A-Z][A-Za-z'’-]+\s+[A-Z]\.$/
+
+/**
  * 문장을 닫는 자리 — 마침표 뒤에 따옴표나 괄호가 따라올 수 있다.
  * 이것을 빠뜨리면 `… are." Then …` 이 한 문장으로 붙어버린다.
  */
@@ -716,7 +723,7 @@ export function splitSentences(text) {
   for (const part of parts) {
     buf = buf ? `${buf} ${part}` : part
     const tail = buf.trimEnd()
-    if (ABBREV.test(tail)) continue
+    if (ABBREV.test(tail) || NAME_INITIAL.test(tail)) continue
     if (endsSentence.test(tail)) {
       out.push(tail)
       buf = ''
