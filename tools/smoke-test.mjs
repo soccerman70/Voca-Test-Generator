@@ -2576,5 +2576,61 @@ for (const { n, book } of BOOKS) {
   check(`${n}줄 — PART II 다섯 단어의 단어장 뜻이 모두 프롬프트에 실린다`, payload.items.length === 5 && payload.items.every((it) => it.meaning && prompt39.includes(`${it.headword} (${it.pos}) — 단어장 뜻: ${it.meaning}`)))
 }
 
+/* 40. PART VI — 빈칸 번호와 정답을 본문 순서로 ------------------------ */
+console.log('\n[40] PART VI — 본문 표시({31:단어})로 빈칸 번호와 정답을 본문 자리에 맞춘다')
+const { alignPartVI } = await import('../src/lib/quizClient.js')
+const viItems40 = ['zoral', 'zorbe', 'zorci', 'zordo', 'zoreu'].map((headword, i) => ({ id: `s${i}`, headword, pos: '명', meaning: `뜻 ${i}` }))
+const viPayload40 = { items: viItems40, startNo: 31 }
+const viPrompt40 = buildPartVIPrompt({ ...viPayload40, opening: 0, ending: 0 })
+check('프롬프트 — 본문 표시는 번호 + 그 자리에 넣은 단어', viPrompt40.includes('`{번호:그 자리에 넣은 단어}` 꼴로 표시한다') && viPrompt40.includes('`{31:단어}` `{32:단어}`') && viPrompt40.includes('그 자리에 들어가는 단어를 반드시 함께 적는다'))
+check('프롬프트 — 번호는 본문에 나오는 순서대로 (목록 순서와 상관없다)', viPrompt40.includes('빈칸 번호는 **본문에 나오는 순서대로** 31, 32, 33, 34, 35 를 쓴다') && viPrompt40.includes('목록의 순서와는 상관없다'))
+check('프롬프트 — 출력 형식 · a(n) 예도 같은 꼴', viPrompt40.includes('"story": "{31:단어} 같은 표시가 든') && viPrompt40.includes('`a(n) {31:단어}`') && viPrompt40.includes('no 는 본문에서 그 단어를 넣은 자리의 번호다') && !viPrompt40.includes('`{31}`'))
+// 본문에는 단어를 넷째 · 첫째 · 다섯째 · 둘째 · 셋째 순서로 넣고, blanks 의 no 는 목록 순서로 매긴 응답 (걸린 어긋남 그대로)
+const STORY_ORDER = [3, 0, 4, 1, 2]
+const fillerVI = 'The old baker walked slowly along the quiet river road before the morning market opened again today.'
+const fakeVI = (payload, { mark = (no, word) => `{${no}:${word}}`, lead = () => 'She would' } = {}) => ({
+  story: STORY_ORDER.map((from, k) => `${fillerVI} ${lead(k)} ${mark(31 + k, payload.items[from].headword, k)} it.`).join(' '),
+  blanks: payload.items.map((it, i) => ({ no: 31 + i, id: it.id, answer: it.headword, clue: `단서 ${it.headword}` })),
+  translation: '해석',
+})
+const inStory = (payload) => STORY_ORDER.map((from) => payload.items[from].headword)
+const marksOf = (story) => (story.match(/\{[^}]*\}/g) || []).join('')
+const answersOf = (result) => result.blanks.map((b) => `${b.no} ${b.answer}`).join(' · ')
+const raw40 = fakeVI(viPayload40)
+check('받은 그대로면 어긋난다 — 정답해설의 31번은 목록의 첫 단어인데 본문 31번 자리에는 넷째 단어가 있다', raw40.blanks[0].answer === 'zoral' && raw40.story.includes('{31:zordo}'))
+const fixed40 = alignPartVI(fakeVI(viPayload40), viPayload40)
+check('본문은 {31} 꼴로 되돌린다 — 나오는 순서대로 31 … 35', marksOf(fixed40.story) === '{31}{32}{33}{34}{35}', marksOf(fixed40.story))
+check('정답은 본문 자리의 번호를 받고 번호 순으로 놓인다', answersOf(fixed40) === '31 zordo · 32 zoral · 33 zoreu · 34 zorbe · 35 zorci', answersOf(fixed40))
+check('id · clue 는 정답을 따라간다', fixed40.blanks.every((b) => b.clue === `단서 ${b.answer}` && b.id === viItems40.find((it) => it.headword === b.answer).id))
+check('짝이 모두 맞으면 검사에 걸리지 않는다', !('unmatched' in fixed40) && checkPart('VI', fixed40, viPayload40).length === 0, checkPart('VI', fixed40, viPayload40).join(' · '))
+// 표시의 번호가 뒤섞였거나(목록 번호를 본문에 씀) 대소문자 · 공백이 달라도 나오는 순서와 단어로 맞춘다
+const shuffledNo = alignPartVI(fakeVI(viPayload40, { mark: (_, word) => `{${31 + viItems40.findIndex((it) => it.headword === word)}: ${word.toUpperCase()} }` }), viPayload40)
+check('표시의 번호가 뒤섞여도 나오는 순서대로 다시 매긴다 · 대소문자와 공백은 무시', marksOf(shuffledNo.story) === '{31}{32}{33}{34}{35}' && answersOf(shuffledNo) === '31 zordo · 32 zoral · 33 zoreu · 34 zorbe · 35 zorci' && !('unmatched' in shuffledNo), answersOf(shuffledNo))
+check('첫 번호가 다른 재료도 그 번호부터', answersOf(alignPartVI(fakeVI(viPayload40), { ...viPayload40, startNo: 41 })).startsWith('41 zordo · 42 zoral') && marksOf(alignPartVI(fakeVI(viPayload40), { ...viPayload40, startNo: 41 }).story) === '{41}{42}{43}{44}{45}')
+// 짝이 안 맞는 표시 — 둘째 자리의 단어가 정답 목록에 없는 꼴
+const oneOff = alignPartVI(fakeVI(viPayload40, { mark: (no, word, k) => `{${no}:${k === 1 ? `${word}s` : word}}` }), viPayload40)
+const oneOffIssues = checkPart('VI', oneOff, viPayload40)
+check('짝이 안 맞는 표시가 있으면 검사가 짚는다', oneOffIssues.join() === '본문 빈칸과 정답이 맞지 않음 (32번 자리 zorals)', oneOffIssues.join(' · '))
+check('짝 없는 정답은 남은 자리의 번호를 받는다 — 번호가 겹치거나 비지 않는다', answersOf(oneOff) === '31 zordo · 32 zoral · 33 zoreu · 34 zorbe · 35 zorci', answersOf(oneOff))
+// 단어 없이 번호만 온 표시 — 맞춰 볼 수 없다. 모델이 매긴 번호를 그대로 두고 짚는다
+const bare = fakeVI(viPayload40, { mark: (no) => `{${no}}` })
+bare.blanks = STORY_ORDER.map((from, k) => ({ no: 31 + k, id: viItems40[from].id, answer: viItems40[from].headword, clue: 'c' })).reverse()
+const bareFixed = alignPartVI(bare, viPayload40)
+check('단어 없이 번호만 온 표시 — 모델의 번호를 그대로 두고(번호 순으로만 놓고) 맞춰 보지 못했다고 짚는다',
+  answersOf(bareFixed) === '31 zordo · 32 zoral · 33 zoreu · 34 zorbe · 35 zorci' && checkPart('VI', bareFixed, viPayload40).join().startsWith('본문 빈칸과 정답이 맞지 않음 (31번 자리 · 32번 자리'), checkPart('VI', bareFixed, viPayload40).join(' · '))
+check('본문 · 정답이 없는 결과도 그대로 지나간다', alignPartVI(undefined, viPayload40) === undefined && alignPartVI({ blanks: [] }, viPayload40).blanks.length === 0 && alignPartVI({ story: 'No marks here.', blanks: null }, viPayload40).story === 'No marks here.')
+for (const { n, book } of BOOKS) {
+  const a = allocate(book, { seed: n })
+  const payload = payloadsOf(a.parts).VI
+  // 첫 빈칸 앞에 관사를 둔 응답 — 표시를 되돌린 뒤에야 a(n) 으로 바뀐다
+  const flow40 = await withFetch([fakeVI(payload, { lead: (k) => (k === 0 ? 'She kept a' : 'She would') })], () => generateQuizParts({ parts: a.parts, model: 'm', effort: 'e', only: ['VI'] }))
+  const made40 = flow40.out.byPart.VI
+  check(`${n}줄 — 생성: 호출 한 번 그대로 · 본문은 {31} 꼴 · 빈칸 앞 관사는 a(n)`, flow40.sent.length === 1 && flow40.sent[0].part === 'VI' && marksOf(made40.result.story) === '{31}{32}{33}{34}{35}' && made40.result.story.includes('She kept a(n) {31} it.'), made40.result.story.slice(95, 160))
+  check(`${n}줄 — 생성: 정답이 본문 순서로 저장되고 검사에 걸리지 않는다`, made40.result.blanks.map((b) => b.answer).join() === inStory(payload).join() && made40.result.blanks.map((b) => b.no).join() === '31,32,33,34,35' && made40.issues.length === 0, `${answersOf(made40.result)} | ${made40.issues.join(' · ')}`)
+  check(`${n}줄 — 보기 다섯은 그대로 정답 다섯이다`, [...flow40.out.choices.VI].sort().join() === [...inStory(payload)].sort().join())
+  const doc40 = await answerDocText({ gen: flow40.out })
+  check(`${n}줄 — 정답해설의 번호가 본문 자리와 같다`, doc40.includes(inStory(payload).map((word, k) => `${31 + k} ${word}`).join(' ')), doc40.slice(doc40.indexOf('31 '), doc40.indexOf('31 ') + 90))
+}
+
 console.log(`\n${failures === 0 ? '전체 통과' : `${failures}건 실패`}\n`)
 process.exit(failures ? 1 : 0)

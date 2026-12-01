@@ -258,6 +258,69 @@ export function arrangePartV(result, random = Math.random) {
   return result
 }
 
+/* ------------------------------------------------------------------ */
+/* PART VI — 빈칸 번호와 정답은 본문 순서로 코드가 맞춘다               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 본문의 빈칸 표시 `{31:단어}` 를 나오는 순서대로 읽어, 번호와 정답을 본문 자리에 맞춘다. 받은 결과를 고쳐 쓴다.
+ *
+ * 프롬프트는 본문 빈칸을 나오는 순서대로 31 … 35 로 쓰게 하는데 "넣을 단어" 는 1~5 번호의 목록으로 준다. 모델이 blanks 의 no 를
+ * 목록 순서로 매기면 정답해설의 31번 정답이 본문 31번 자리의 말과 달라진다 — 번호만 봐서는 알 수 없는 어긋남이다.
+ * 표시에 그 자리의 단어를 함께 받아(buildPartVIPrompt) 여기서 맞춘다.
+ *
+ * - 번호는 표시가 나오는 순서대로 startNo, startNo + 1 … 로 다시 매긴다. 본문은 화면 · 문서가 쓰는 `{31}` 꼴로 되돌린다.
+ * - blanks 는 표시 속 단어와 answer 가 같은 것끼리(대소문자 무시) 짝지어 no 를 그 자리의 번호로 바꾸고, 번호 순으로 놓는다
+ *   (id · clue 는 정답을 따라간다).
+ * - 짝을 찾지 못한 표시(단어가 없거나 정답 목록에 없는 말)는 unmatched 에 남긴다 — 검사(checkVI)가 "본문 빈칸과 정답이 맞지 않음" 으로 짚는다.
+ *   짝 없는 정답은 제 번호가 남은 자리의 번호면 그대로 두고, 아니면 남은 자리의 번호를 차례로 받는다 (번호가 겹치거나 비지 않게).
+ *   그 자리가 맞는지는 알 수 없다.
+ *
+ * 빈칸 앞 관사(a(n))와 검사는 `{31}` 꼴을 보므로 이 뒤에 돌린다.
+ *
+ * @param {{story?: string, blanks?: Array<{no, answer}>}} result PART VI 결과
+ * @param {{startNo?: number}} [payload] 재료 — 첫 빈칸의 번호
+ */
+export function alignPartVI(result, payload) {
+  if (typeof result?.story !== 'string') return result
+  const startNo = Number.isInteger(payload?.startNo) ? payload.startNo : 31
+  const marks = []
+  result.story = result.story.replace(/\{\s*\d+\s*(?::([^{}]*))?\}/g, (_, word) => {
+    marks.push({ no: startNo + marks.length, word: String(word || '').trim() })
+    return `{${marks[marks.length - 1].no}}`
+  })
+
+  const blanks = (Array.isArray(result.blanks) ? result.blanks : []).filter((b) => b && typeof b === 'object')
+  const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase()
+  const free = new Set(blanks)
+  const unmatched = []
+  for (const mark of marks) {
+    const hit = mark.word ? [...free].find((b) => same(b.answer, mark.word)) : null
+    if (!hit) {
+      unmatched.push(mark)
+      continue
+    }
+    hit.no = mark.no
+    free.delete(hit)
+  }
+
+  const open = new Set(unmatched.map((m) => m.no))
+  const adrift = []
+  for (const b of free) {
+    if (open.has(Number(b.no))) open.delete(Number(b.no))
+    else adrift.push(b)
+  }
+  const spare = [...open]
+  adrift.forEach((b, i) => {
+    if (i < spare.length) b.no = spare[i]
+  })
+
+  if (Array.isArray(result.blanks)) result.blanks = blanks.sort((a, b) => Number(a.no) - Number(b.no))
+  if (unmatched.length) result.unmatched = unmatched.map((m) => `${m.no}번 자리${m.word ? ` ${m.word}` : ''}`)
+  else delete result.unmatched
+  return result
+}
+
 /**
  * 저장된 AI 결과에 지금 규칙을 다시 입힌 사본 — PART III 힌트(두 글자)와 인정 정답, PART V · VI 빈칸 앞 a(n).
  * 규칙을 바꾸기 전에 만든 시험지도 문항을 다시 만들지 않고 내려받기만 하면 맞는다.
@@ -443,6 +506,9 @@ function checkVI(result, payload) {
 
   const blanks = result?.blanks || []
   if (blanks.length !== payload.items.length) issues.push(`정답이 ${blanks.length}개`)
+
+  // 본문 표시 속 단어와 정답을 짝짓지 못한 자리 (alignPartVI 가 남긴다) — 그 번호의 정답이 본문의 그 자리 말과 다를 수 있다
+  if (result?.unmatched?.length) issues.push(`본문 빈칸과 정답이 맞지 않음 (${result.unmatched.join(' · ')})`)
 
   issues.push(...storyPatternIssues(story))
 
@@ -810,7 +876,8 @@ export async function generateQuizParts({ parts, model, effort, startNo = 31, on
           part === 'III' ? await guardPartIII(first, payloads.III, { model, effort, signal }) : first
         // 빈칸 바로 앞 관사는 a(n) — "a ___" 는 첫소리가 다른 보기를 지운다 (Week 03 검수 35번)
         if (part === 'V') for (const it of result?.items || []) it.sentence = neutralArticles(it.sentence)
-        if (part === 'VI' && result) result.story = neutralArticles(result.story)
+        // PART VI 는 그보다 먼저 본문 표시({31:단어})로 번호와 정답을 본문 자리에 맞추고, 본문을 {31} 꼴로 되돌린다
+        if (part === 'VI' && result) result.story = neutralArticles(alignPartVI(result, payloads.VI).story)
         // PART V 의 선지 자리와 문항 순서는 코드가 다시 놓는다 — AI 는 매주 같은 자리에 정답을 둔다.
         // 점검과 검사가 선지 번호로 말하므로 그보다 먼저 한다. 섞기 전에 이유 · 표시의 칸 수를 선지에 맞춘다
         if (part === 'V') arrangePartV(alignPartV(result))
